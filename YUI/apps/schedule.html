@@ -102,10 +102,14 @@
     border: 2px solid var(--scan);
     font-weight: 700;
   }
-  .cal_cell .dot {
+  .cal_dots {
     position: absolute;
-    top: 6px;
-    right: 6px;
+    top: 5px;
+    right: 5px;
+    display: flex;
+    gap: 2px;
+  }
+  .cal_dots .dot {
     width: 6px;
     height: 6px;
     border-radius: 50%;
@@ -304,6 +308,27 @@
   }
   #form_panel textarea { height: 70px; resize: none; }
   .form_hint { font-size: 11.5px; color: var(--ink-dim); margin-top: 4px; }
+
+  /* 色えらび */
+  #form_colors { display: flex; flex-wrap: wrap; gap: 8px; }
+  .color_chip {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 3px solid #fff;
+    box-shadow: 0 0 0 1.5px var(--panel-edge);
+    padding: 0;
+  }
+  .color_chip.selected { box-shadow: 0 0 0 2.5px #1a1a1a; }
+  #form_color_name { font-size: 12px; color: var(--ink-dim); margin-left: 6px; }
+
+  #form_sheet { max-height: 92dvh; overflow-y: auto; }
+
+  /* 予定の左に色の帯 */
+  .event_row { border-left-width: 6px; cursor: pointer; }
+  .event_edit_hint { font-size: 11px; color: var(--ink-dim); margin-top: 4px; }
+
+
   .form_row2 { display: flex; gap: 10px; }
   .form_row2 > div { flex: 1; min-width: 0; }
   #form_buttons {
@@ -363,6 +388,8 @@
       <div class="form_hint">期限を入れると、カレンダーに開始日〜期限日の横棒が出て、残り日数が分かります。</div>
       <label>やること</label>
       <input type="text" id="form_task" placeholder="例: 通院">
+      <label>色<span id="form_color_name"></span></label>
+      <div id="form_colors"></div>
       <label>メモ</label>
       <textarea id="form_memo" placeholder="任意"></textarea>
       <div id="form_buttons">
@@ -459,9 +486,21 @@
     if (left === 0) return { text: '今日が期限', cls: 'urgent' };
     return { text: `期限切れ(${-left}日前)`, cls: 'over' };
   }
-  // 期限つき予定の色(idから毎回同じ色を選ぶ)
+  // 予定の色(ホーム画面と共通)。色を選んでいない古い予定は、期限なし=緑、期限つき=idから自動で決める
+  const COLORS = [
+    { hex: '#2fae90', name: '緑' },
+    { hex: '#4f8ef0', name: '青' },
+    { hex: '#e8913a', name: 'オレンジ' },
+    { hex: '#e2554a', name: '赤' },
+    { hex: '#d9558f', name: 'ピンク' },
+    { hex: '#8a63d2', name: '紫' },
+    { hex: '#c9a227', name: '黄' },
+    { hex: '#7c8288', name: 'グレー' },
+  ];
   const BAR_COLORS = ['#e8913a', '#4f8ef0', '#d9558f', '#8a63d2', '#2fae90', '#c9a227'];
   function colorOf(ev) {
+    if (ev.color) return ev.color;
+    if (!ev.due) return COLORS[0].hex;
     let h = 0;
     for (const c of String(ev.id)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
     return BAR_COLORS[h % BAR_COLORS.length];
@@ -489,7 +528,6 @@
     const monthEnd = dateStr(viewYear, viewMonth, daysInMonth);
     const schedule = loadSchedule();
     // 横棒にしない(期限なしの)予定がある日 → 点を表示
-    const datesWithEvents = new Set(schedule.filter(ev => !ev.due).map(ev => ev.date));
 
     // この月にかかる期限つき予定を、開始日の早い順に段(レーン)へ割り当てる
     const ranged = schedule
@@ -520,10 +558,19 @@
       num.textContent = d;
       cell.appendChild(num);
 
-      if (datesWithEvents.has(ds)) {
-        const dot = document.createElement('div');
-        dot.className = 'dot';
-        cell.appendChild(dot);
+      // 期限なしの予定 → その予定の色の点(最大3つ)
+      const dayEvents = schedule.filter(ev => !ev.due && ev.date === ds);
+      if (dayEvents.length) {
+        const dots = document.createElement('div');
+        dots.className = 'cal_dots';
+        const colors = [...new Set(dayEvents.map(ev => ev.done ? '#c4c4c8' : colorOf(ev)))].slice(0, 3);
+        colors.forEach(c => {
+          const dot = document.createElement('div');
+          dot.className = 'dot';
+          dot.style.background = c;
+          dots.appendChild(dot);
+        });
+        cell.appendChild(dots);
       }
 
       // 横棒
@@ -620,6 +667,9 @@
     todays.forEach(ev => {
       const row = document.createElement('div');
       row.className = 'event_row' + (ev.done ? ' done' : '');
+      row.style.borderLeftColor = ev.done ? '#55555a' : colorOf(ev);
+      // 予定をタップすると編集できる(ボタン部分は除く)
+      row.addEventListener('click', (e) => { if (!e.target.closest('button')) openForm(ev.date, ev); });
 
       const left = document.createElement('div');
       if (ev.time) {
@@ -683,22 +733,54 @@
       });
 
       btns.append(doneBtn, delBtn);
+      if (!ev.done) {
+        const hint = document.createElement('div');
+        hint.className = 'event_edit_hint';
+        hint.textContent = 'タップで編集';
+        left.appendChild(hint);
+      }
       row.appendChild(left);
       row.appendChild(btns);
       els.eventList.appendChild(row);
     });
   }
 
-  function openForm(ds) {
-    els.formDateLabel.textContent = formatDateLabel(ds) + ' から';
-    els.formTime.value = '';
-    els.formDue.value = '';
+  let editingId = null;
+  let formColor = COLORS[0].hex;
+
+  function renderColorChips() {
+    const box = document.getElementById('form_colors');
+    box.innerHTML = '';
+    COLORS.forEach(c => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'color_chip' + (c.hex === formColor ? ' selected' : '');
+      b.style.background = c.hex;
+      b.title = c.name;
+      b.addEventListener('click', () => { formColor = c.hex; renderColorChips(); });
+      box.appendChild(b);
+    });
+    const cur = COLORS.find(c => c.hex === formColor);
+    document.getElementById('form_color_name').textContent = cur ? `(${cur.name})` : '';
+  }
+
+  // ev を渡すと編集、渡さないと新規追加
+  function openForm(ds, ev) {
+    editingId = ev ? ev.id : null;
+    els.formDateLabel.textContent = formatDateLabel(ds) + (ev ? ' から(編集中)' : ' から');
+    els.formTime.value = ev ? (ev.time || '') : '';
+    els.formDue.value = ev ? (ev.due || '') : '';
     els.formDue.min = ds;
-    els.formTask.value = '';
-    els.formMemo.value = '';
+    els.formTask.value = ev ? ev.task : '';
+    els.formMemo.value = ev ? (ev.memo || '') : '';
+    formColor = ev ? colorOf(ev) : COLORS[0].hex;
+    renderColorChips();
+    els.formSaveBtn.textContent = ev ? '更新する' : '保存する';
     els.formPanel.dataset.date = ds;
     els.formPanel.classList.add('active');
   }
+
+
 
   els.addBtn.addEventListener('click', () => openForm(selectedDate));
 
@@ -720,16 +802,20 @@
     }
     if (due === start) due = ''; // 同じ日なら通常の予定として扱う
     const all = loadSchedule();
+    const old = editingId ? all.find(e => e.id === editingId) : null;
     const item = {
-      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+      id: old ? old.id : Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
       date: start,
       time: els.formTime.value,
       task,
       memo: els.formMemo.value.trim(),
+      color: formColor,
     };
     if (due) item.due = due;
-    all.push(item);
+    if (old && old.done) item.done = true;
+    if (old) all[all.indexOf(old)] = item; else all.push(item);
     saveSchedule(all);
+    editingId = null;
     advanceTutorial(3); // 予定を登録できたらレベルアップ
     els.formPanel.classList.remove('active');
     renderCalendar();
