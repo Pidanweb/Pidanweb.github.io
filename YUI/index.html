@@ -830,7 +830,7 @@
       if (ev.time) {
         const time = document.createElement('span');
         time.className = 'schedule_time';
-        time.textContent = ev.time;
+        time.textContent = ev.end ? `${ev.time}〜${ev.end}` : ev.time;
         meta.appendChild(time);
       }
       let progress = null;
