@@ -330,6 +330,167 @@
 
 
   .form_row2 { display: flex; gap: 10px; }
+
+  /* 時間の入力欄(タップで時計が開く) */
+  .time_field {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--panel-edge);
+    background: rgba(0,0,0,0.03);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 17px;
+    font-weight: 700;
+    text-align: left;
+    letter-spacing: 0.04em;
+  }
+  .time_field.empty { color: var(--ink-dim); font-weight: 500; }
+  .time_field .ampm_tag {
+    font-size: 11px;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 999px;
+    margin-left: 6px;
+    vertical-align: 2px;
+  }
+  .ampm_tag.am { background: #fff1d1; color: #b07408; }
+  .ampm_tag.pm { background: #e1e4fb; color: #3d47a8; }
+
+  /* ---------- 時計式の時間えらび ---------- */
+  #clock_panel {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.45);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 40;
+    padding: 16px;
+  }
+  #clock_panel.active { display: flex; }
+  #clock_sheet {
+    width: 100%;
+    max-width: 340px;
+    background: #fff;
+    border-radius: 22px;
+    padding: 18px 18px 16px;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.25);
+  }
+  #clock_title { font-size: 13px; color: var(--ink-dim); font-weight: 700; }
+  #clock_display {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    font-family: 'M PLUS Rounded 1c', sans-serif;
+    font-size: 44px;
+    font-weight: 800;
+    margin: 4px 0 8px;
+  }
+  #clock_display button {
+    border: none;
+    background: rgba(0,0,0,0.05);
+    border-radius: 12px;
+    padding: 0 10px;
+    font: inherit;
+    color: var(--ink-dim);
+  }
+  #clock_display button.active { color: var(--ink); background: var(--scan-soft); }
+  #clock_ampm { display: flex; gap: 8px; margin-bottom: 12px; }
+  #clock_ampm button {
+    flex: 1;
+    padding: 9px 0;
+    border-radius: 12px;
+    border: 2px solid var(--panel-edge);
+    background: #fff;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--ink-dim);
+  }
+  #clock_ampm button[data-pm="0"].active { border-color: #f0a716; background: #fff4da; color: #8a5a00; }
+  #clock_ampm button[data-pm="1"].active { border-color: #4b55c4; background: #e7e9fc; color: #2d3591; }
+
+  #clock_face {
+    position: relative;
+    width: 250px;
+    height: 250px;
+    margin: 0 auto;
+    border-radius: 50%;
+    background: #fffaf0;
+    border: 10px solid #f6b73c;       /* 午前 = オレンジ */
+    touch-action: none;
+    user-select: none;
+    transition: border-color 0.2s ease, background 0.2s ease;
+  }
+  #clock_face.pm {
+    background: #f1f2fd;
+    border-color: #4b55c4;            /* 午後 = 紺 */
+  }
+  .clock_num {
+    position: absolute;
+    width: 38px;
+    height: 38px;
+    margin: -19px 0 0 -19px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--ink);
+    pointer-events: none;
+  }
+  .clock_num.sel { background: var(--scan); color: #fff; }
+  #clock_face.pm .clock_num.sel { background: #4b55c4; }
+  #clock_hand {
+    position: absolute;
+    left: 50%;
+    bottom: 50%;
+    width: 2px;
+    height: 41%;
+    margin-left: -1px;
+    background: var(--scan);
+    transform-origin: 50% 100%;
+    pointer-events: none;
+  }
+  #clock_face.pm #clock_hand { background: #4b55c4; }
+  #clock_center {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 8px;
+    height: 8px;
+    margin: -4px 0 0 -4px;
+    border-radius: 50%;
+    background: var(--ink);
+  }
+  #clock_mode_label {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 60%;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--ink-dim);
+    pointer-events: none;
+  }
+  #clock_min_step { display: flex; justify-content: center; gap: 10px; margin-top: 10px; }
+  #clock_min_step button, #clock_buttons button {
+    border: none;
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    background: rgba(0,0,0,0.05);
+    color: var(--ink);
+  }
+  #clock_buttons { display: flex; gap: 8px; margin-top: 12px; }
+  #clock_buttons button { flex: 1; padding: 11px 0; }
+  #clock_ok { background: var(--scan) !important; color: #fff !important; }
   .form_row2 > div { flex: 1; min-width: 0; }
   #form_buttons {
     display: flex;
@@ -377,14 +538,18 @@
       <div id="form_date_label"></div>
       <div class="form_row2">
         <div>
-          <label>時間</label>
-          <input type="time" id="form_time">
+          <label>開始時間</label>
+          <button type="button" class="time_field empty" id="form_time_btn" data-target="form_time">--:--</button>
+          <input type="hidden" id="form_time">
         </div>
         <div>
-          <label>期限(任意)</label>
-          <input type="date" id="form_due">
+          <label>終了時間(任意)</label>
+          <button type="button" class="time_field empty" id="form_end_btn" data-target="form_end">--:--</button>
+          <input type="hidden" id="form_end">
         </div>
       </div>
+      <label>期限(任意)</label>
+      <input type="date" id="form_due">
       <div class="form_hint">期限を入れると、カレンダーに開始日〜期限日の横棒が出て、残り日数が分かります。</div>
       <label>やること</label>
       <input type="text" id="form_task" placeholder="例: 通院">
@@ -399,6 +564,141 @@
     </div>
   </div>
 </div>
+
+<!-- 時計式の時間えらび(午前=0〜11時 / 午後=12〜23時で文字盤が切り替わる) -->
+<div id="clock_panel">
+  <div id="clock_sheet">
+    <div id="clock_title">開始時間</div>
+    <div id="clock_display">
+      <button type="button" id="clock_h" class="active">--</button><span>:</span><button type="button" id="clock_m">--</button>
+    </div>
+    <div id="clock_ampm">
+      <button type="button" data-pm="0">☀️ 午前</button>
+      <button type="button" data-pm="1">🌙 午後</button>
+    </div>
+    <div id="clock_face">
+      <div id="clock_hand"></div>
+      <div id="clock_center"></div>
+      <div id="clock_mode_label"></div>
+    </div>
+    <div id="clock_min_step">
+      <button type="button" data-step="-1">−1分</button>
+      <button type="button" data-step="1">＋1分</button>
+    </div>
+    <div id="clock_buttons">
+      <button type="button" id="clock_clear">時間なし</button>
+      <button type="button" id="clock_cancel">キャンセル</button>
+      <button type="button" id="clock_ok">決定</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============ 時計式の時間えらび ============
+// openClockPicker(初期値 "HH:MM" or "", タイトル, 決定時のコールバック(値 or ""))
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const panel = $('clock_panel'), face = $('clock_face'), hand = $('clock_hand');
+  const hBtn = $('clock_h'), mBtn = $('clock_m'), modeLabel = $('clock_mode_label');
+  const ampmBtns = [...document.querySelectorAll('#clock_ampm button')];
+  let hour = 9, minute = 0, mode = 'hour', onDone = null;
+
+  const pad = (n) => String(n).padStart(2, '0');
+  const isPM = () => hour >= 12;
+
+  function render() {
+    hBtn.textContent = pad(hour);
+    mBtn.textContent = pad(minute);
+    hBtn.classList.toggle('active', mode === 'hour');
+    mBtn.classList.toggle('active', mode === 'minute');
+    ampmBtns.forEach((b) => b.classList.toggle('active', (b.dataset.pm === '1') === isPM()));
+    // 午前/午後で文字盤の外枠の色も変える
+    face.classList.toggle('pm', isPM());
+    $('clock_min_step').style.visibility = mode === 'minute' ? 'visible' : 'hidden';
+
+    face.querySelectorAll('.clock_num').forEach((n) => n.remove());
+    for (let i = 0; i < 12; i++) {
+      const angle = (i / 12) * Math.PI * 2;
+      const el = document.createElement('div');
+      el.className = 'clock_num';
+      let value, label;
+      if (mode === 'hour') {
+        value = (isPM() ? 12 : 0) + i;           // 午前: 0〜11 / 午後: 12〜23
+        label = String(value);
+        if (value === hour) el.classList.add('sel');
+      } else {
+        value = i * 5;
+        label = pad(value);
+        if (value === minute) el.classList.add('sel');
+      }
+      el.textContent = label;
+      el.style.left = `calc(50% + ${Math.sin(angle) * 41}%)`;
+      el.style.top = `calc(50% - ${Math.cos(angle) * 41}%)`;
+      face.appendChild(el);
+    }
+    const deg = mode === 'hour' ? (hour % 12) * 30 : minute * 6;
+    hand.style.transform = `rotate(${deg}deg)`;
+    modeLabel.textContent = mode === 'hour' ? (isPM() ? '午後' : '午前') : '分';
+  }
+
+  // 文字盤のタップ/ドラッグ位置から値を決める
+  function pick(e, finish) {
+    const r = face.getBoundingClientRect();
+    const x = e.clientX - (r.left + r.width / 2);
+    const y = e.clientY - (r.top + r.height / 2);
+    let a = Math.atan2(x, -y);
+    if (a < 0) a += Math.PI * 2;
+    if (mode === 'hour') {
+      hour = (isPM() ? 12 : 0) + (Math.round(a / (Math.PI / 6)) % 12);
+      render();
+      if (finish) { mode = 'minute'; setTimeout(render, 180); }
+    } else {
+      minute = (Math.round(a / (Math.PI / 30)) % 60);
+      if (finish) minute = Math.round(minute / 5) * 5 % 60; // 指を離した時は5分単位にそろえる
+      render();
+    }
+  }
+  let dragging = false;
+  face.addEventListener('pointerdown', (e) => { dragging = true; face.setPointerCapture(e.pointerId); pick(e, false); });
+  face.addEventListener('pointermove', (e) => { if (dragging) pick(e, false); });
+  face.addEventListener('pointerup', (e) => { if (!dragging) return; dragging = false; pick(e, true); });
+  face.addEventListener('pointercancel', () => { dragging = false; });
+
+  ampmBtns.forEach((b) => b.addEventListener('click', () => {
+    const pm = b.dataset.pm === '1';
+    if (pm !== isPM()) hour = (hour + 12) % 24;
+    mode = 'hour';
+    render();
+  }));
+  hBtn.addEventListener('click', () => { mode = 'hour'; render(); });
+  mBtn.addEventListener('click', () => { mode = 'minute'; render(); });
+  document.querySelectorAll('#clock_min_step button').forEach((b) => b.addEventListener('click', () => {
+    minute = (minute + Number(b.dataset.step) + 60) % 60;
+    render();
+  }));
+
+  function close(value) {
+    panel.classList.remove('active');
+    if (value !== undefined && onDone) onDone(value);
+    onDone = null;
+  }
+  $('clock_ok').addEventListener('click', () => close(`${pad(hour)}:${pad(minute)}`));
+  $('clock_clear').addEventListener('click', () => close(''));
+  $('clock_cancel').addEventListener('click', () => close());
+  panel.addEventListener('click', (e) => { if (e.target === panel) close(); });
+
+  window.openClockPicker = function (value, title, cb) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(value || '');
+    if (m) { hour = Number(m[1]); minute = Number(m[2]); }
+    else { hour = new Date().getHours(); minute = 0; }
+    mode = 'hour';
+    onDone = cb;
+    $('clock_title').textContent = title;
+    panel.classList.add('active');
+    render();
+  };
+})();
+</script>
 
 <script>
 (() => {
@@ -441,6 +741,7 @@
     formPanel: document.getElementById('form_panel'),
     formDateLabel: document.getElementById('form_date_label'),
     formTime: document.getElementById('form_time'),
+    formEnd: document.getElementById('form_end'),
     formDue: document.getElementById('form_due'),
     formTask: document.getElementById('form_task'),
     formMemo: document.getElementById('form_memo'),
@@ -675,7 +976,7 @@
       if (ev.time) {
         const time = document.createElement('div');
         time.className = 'event_time';
-        time.textContent = ev.time;
+        time.textContent = timeRange(ev);
         left.appendChild(time);
       }
       const main = document.createElement('div');
@@ -745,6 +1046,39 @@
     });
   }
 
+  // 時間の入力欄: "13:00" → 「13:00 午後」のように表示
+  function setTimeField(id, value) {
+    document.getElementById(id).value = value || '';
+    const btn = document.getElementById(id + '_btn') || document.getElementById(id === 'form_time' ? 'form_time_btn' : 'form_end_btn');
+    btn.classList.toggle('empty', !value);
+    btn.innerHTML = '';
+    if (!value) { btn.textContent = '--:--'; return; }
+    const pm = Number(value.split(':')[0]) >= 12;
+    btn.append(value);
+    const tag = document.createElement('span');
+    tag.className = 'ampm_tag ' + (pm ? 'pm' : 'am');
+    tag.textContent = pm ? '午後' : '午前';
+    btn.appendChild(tag);
+  }
+  document.getElementById('form_time_btn').addEventListener('click', () => {
+    window.openClockPicker(els.formTime.value, '開始時間', (v) => setTimeField('form_time', v));
+  });
+  document.getElementById('form_end_btn').addEventListener('click', () => {
+    // 終了時間の初期値は「開始の1時間後」
+    let init = els.formEnd.value;
+    if (!init && els.formTime.value) {
+      const [h, m] = els.formTime.value.split(':').map(Number);
+      init = `${String(Math.min(h + 1, 23)).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
+    window.openClockPicker(init, '終了時間', (v) => setTimeField('form_end', v));
+  });
+
+  // 表示用: "13:00〜16:00" / "13:00" / ""
+  function timeRange(ev) {
+    if (!ev.time) return '';
+    return ev.end ? `${ev.time}〜${ev.end}` : ev.time;
+  }
+
   let editingId = null;
   let formColor = COLORS[0].hex;
 
@@ -768,7 +1102,8 @@
   function openForm(ds, ev) {
     editingId = ev ? ev.id : null;
     els.formDateLabel.textContent = formatDateLabel(ds) + (ev ? ' から(編集中)' : ' から');
-    els.formTime.value = ev ? (ev.time || '') : '';
+    setTimeField('form_time', ev ? (ev.time || '') : '');
+    setTimeField('form_end', ev ? (ev.end || '') : '');
     els.formDue.value = ev ? (ev.due || '') : '';
     els.formDue.min = ds;
     els.formTask.value = ev ? ev.task : '';
@@ -801,17 +1136,24 @@
       return;
     }
     if (due === start) due = ''; // 同じ日なら通常の予定として扱う
+    const startTime = els.formTime.value;
+    const endTime = startTime ? els.formEnd.value : '';
+    if (endTime && endTime <= startTime) {
+      alert('終了時間は開始時間より後にしてください。');
+      return;
+    }
     const all = loadSchedule();
     const old = editingId ? all.find(e => e.id === editingId) : null;
     const item = {
       id: old ? old.id : Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
       date: start,
-      time: els.formTime.value,
+      time: startTime,
       task,
       memo: els.formMemo.value.trim(),
       color: formColor,
     };
     if (due) item.due = due;
+    if (endTime) item.end = endTime;
     if (old && old.done) item.done = true;
     if (old) all[all.indexOf(old)] = item; else all.push(item);
     saveSchedule(all);
