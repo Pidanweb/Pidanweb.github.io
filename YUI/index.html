@@ -447,6 +447,7 @@
     border-radius: 14px;
     background: #f6f3ea;
     border: 2px solid transparent;
+    border-left: 7px solid var(--ev-color, var(--scan));
     transition: background 0.25s ease, color 0.25s ease;
   }
 
@@ -504,7 +505,7 @@
   .schedule_due_bar > i {
     display: block;
     height: 100%;
-    background: var(--warn);
+    background: var(--ev-color, var(--warn));
     border-radius: 3px;
   }
 
@@ -525,6 +526,7 @@
   .schedule_row.done {
     background: #1d1d1f;
     border-color: #1d1d1f;
+    border-left-color: #48484c;
   }
   .schedule_row.done .schedule_task {
     color: #77777c;
@@ -777,6 +779,16 @@
   }
 
   // 今日の予定 = 今日の日付の予定 + 期限つきで今日が期間中のもの
+  // 予定の色(スケジュール画面と同じ決め方)
+  const DUE_COLORS = ['#e8913a', '#4f8ef0', '#d9558f', '#8a63d2', '#2fae90', '#c9a227'];
+  function colorOf(ev) {
+    if (ev.color) return ev.color;
+    if (!ev.due) return '#2fae90';
+    let h = 0;
+    for (const c of String(ev.id)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    return DUE_COLORS[h % DUE_COLORS.length];
+  }
+
   // 期限を過ぎてもまだ完了していないものは、完了するまで表示し続ける
   function isTodayEvent(ev, today) {
     if (ev.date === today) return true;
@@ -807,6 +819,7 @@
     todays.forEach(ev => {
       const row = document.createElement('div');
       row.className = 'schedule_row' + (ev.done ? ' done' : '') + (ev.id === justDoneId ? ' just_done' : '');
+      row.style.setProperty('--ev-color', colorOf(ev));
 
       const body = document.createElement('a');
       body.className = 'schedule_body';
