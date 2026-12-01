@@ -8,7 +8,9 @@
 //    ④ ボスが咆哮
 //    ⑤ カメラが自分の視点に戻って、開始の音で戦闘スタート
 //  演出中にもう一度スタート（クリック / Ⓐ / ＋）を押すと飛ばせる。
-//  ヴォルグラム（sord_boss）は ①② だけ（その後はゲーム本来の「歩いてきて咆哮」）。
+//  ゲームごとの調整は、このファイルより前で window.RQ_INTRO_OPTS に書く：
+//    squash:false … 着地・咆哮で体をつぶしたり膨らませたりしない（スライム以外の、形のしっかりしたボス向け）
+//    roar(){…}    … 咆哮の時に呼ぶ（ゲーム側の咆哮モーション・咆哮音を使う時。書くとこのファイルの咆哮音は鳴らさない）
 //
 //  ゴーグル中はカメラを動かさない（頭を動かしていないのに視点が勝手に動くと酔いやすいため）。
 //  ボスは正面に降ってくるので、そのまま見ていればOK。
@@ -16,6 +18,11 @@
 //  ゲーム本体の <script> より後ろで読み込む：<script src="../common/boss-intro.js"></script>
 //  使うもの：THREE / camera / bossG / B / HOVER / state / reset / setMsg / startBattle / render / head / shake / actx / vol / popCam
 //  ボスの名前は window.RQ_BOSS_NAME があればそれ、なければファイル名から決める
+//
+//  咆哮の後・戦闘開始の前に何か挟みたい時（剣のキャリブレーションなど）は window.RQ_PRE_BATTLE を用意する：
+//    window.RQ_PRE_BATTLE = done => ({ tap(){…}, stop(){…} })
+//      done() を呼ぶと戦闘開始。tap() は挟んでいる間にスタート（クリック / Ⓐ / ＋）が押された時、
+//      stop() は途中で別の画面へ移った時に呼ばれる。'full' の時だけ使う（common/sword-calib.js）
 // =====================================================================
 (function(){
   if (typeof THREE === 'undefined' || typeof bossG === 'undefined' || typeof B === 'undefined' || typeof startBattle !== 'function' || typeof render !== 'function') return;
@@ -24,10 +31,13 @@
   const NAME = window.RQ_BOSS_NAME || NAMES[FILE] || 'ジャイアントスライム';
   // 'full' … 警報 → 帯 → 降ってくる → 咆哮 → 開始（全部）
   // 'banner' … 警報 → 帯 → ゲーム本来の登場（ヴォルグラムは自分で歩いてきて咆哮するので、ここまでだけ）
-  const MODE = window.RQ_INTRO_MODE || (FILE === 'sord_boss.html' ? 'banner' : 'full');
+  const MODE = window.RQ_INTRO_MODE || 'full';
+  const OPT = window.RQ_INTRO_OPTS || {};
   const BANNER_END = 3.65;   // banner の時、ここで戦闘（ゲーム本来の登場）へ
   const T = { banner:1.75, drop:3.3, land:3.95, roar:4.45, back:6.1, go:6.8 };   // 秒
-  const I = { on:false, t0:0, h:3.6, ev:{} };
+  const I = { on:false, t0:0, h:3.6, ev:{}, pre:null, preDone:false };
+  const PRE = () => (MODE === 'full' && typeof window.RQ_PRE_BATTLE === 'function') ? window.RQ_PRE_BATTLE : null;
+  function preStop(){ if (I.pre){ try { I.pre.stop && I.pre.stop(); } catch (e){} } I.pre = null; }
 
   // ---------- 音（ゲームの AudioContext と効果音の音量 vol を使う）----------
   const ctx = () => { try { actx = actx || new AudioContext(); if (actx.state === 'suspended') actx.resume(); return actx; } catch (e){ return null; } };
@@ -86,7 +96,7 @@
   function begin(){
     try { reset(); } catch (e){}
     try { setMsg(null); } catch (e){}
-    state = 'intro';
+    state = 'intro'; preStop(); I.preDone = false;
     if (MODE === 'banner'){ I.on = true; I.t0 = performance.now(); I.ev = {}; return; }   // ボスは reset() の位置（奥）のまま
     B.x = 0; B.z = HOVER; B.s = 'idle'; B.t = 99;
     bossG.visible = true; bossG.updateMatrixWorld(true);
@@ -94,7 +104,7 @@
     I.on = true; I.t0 = performance.now(); I.ev = {};
   }
   function finish(){
-    I.on = false; ban.m.visible = fl.visible = false; bossG.visible = true;
+    I.pre = null; I.on = false; ban.m.visible = fl.visible = false; bossG.visible = true;
     orig();   // ゲーム本来の開始（リセット・state = 'play'・BGM）
     if (MODE === 'banner') return;   // ボスはゲーム本来の登場（歩いてくる → 咆哮）
     B.x = 0; B.z = HOVER; B.s = 'idle'; B.t = 1.2;   // 降ってきた場所から、そのまま戦闘へ
@@ -102,7 +112,14 @@
     try { popCam('BATTLE START!', '#ffd35a', 1, 1.2); } catch (e){}
   }
   const orig = startBattle;
-  startBattle = function(){ if (I.on){ finish(); return; } begin(); };   // 演出中にもう一度押したら飛ばす
+  startBattle = function(){   // 演出中にもう一度押したら飛ばす（咆哮の後に挟むもの（キャリブレーション）がある時は、そこまで飛ばす）
+    if (!I.on){ begin(); return; }
+    if (PRE() && !I.preDone){
+      if (I.pre){ try { I.pre.tap && I.pre.tap(); } catch (e){} return; }
+      I.t0 = performance.now() - T.go*1000; for (const k of ['a1', 'a2', 'bn', 'wh', 'ld', 'ro']) I.ev[k] = true; return;
+    }
+    finish();
+  };
 
   // ---------- 毎フレーム：ボスの落下・咆哮、カメラ ----------
   const once = (k, t, at, f) => { if (t >= at && !I.ev[k]){ I.ev[k] = true; f(); } };
@@ -112,7 +129,7 @@
   const origRender = render;
   render = function(){
     if (!I.on) return origRender();
-    if (state !== 'intro'){ I.on = false; ban.m.visible = fl.visible = false; return origRender(); }   // 演出中に別の画面へ移った
+    if (state !== 'intro'){ preStop(); I.on = false; ban.m.visible = fl.visible = false; return origRender(); }   // 演出中に別の画面へ移った
     const t = (performance.now() - I.t0)/1000;
     once('a1', t, 0, SND.alert); once('a2', t, .85, SND.alert);
     once('bn', t, T.banner, SND.banner);
@@ -126,8 +143,18 @@
     }
     once('wh', t, T.drop, SND.whoosh);
     once('ld', t, T.land, () => { SND.land(); shake = Math.max(typeof shake === 'number' ? shake : 0, .7); });
-    once('ro', t, T.roar, () => { SND.roar(); shake = Math.max(shake || 0, .35); });
-    if (t >= T.go){ finish(); return origRender(); }
+    once('ro', t, T.roar, () => {
+      if (typeof OPT.roar === 'function'){ try { OPT.roar(); } catch (e){ SND.roar(); } } else SND.roar();
+      shake = Math.max(shake || 0, .35);
+    });
+    if (t >= T.go){
+      const pre = PRE();
+      if (pre && !I.preDone){   // 咆哮の後：キャリブレーションなどが終わるまで、ボスは着地した場所で待つ
+        if (!I.pre){ ban.m.visible = fl.visible = false; bossG.visible = true; I.pre = pre(() => { I.preDone = true; }) || {}; }
+        return origRender();
+      }
+      finish(); return origRender();
+    }
 
     // 警報の赤い点滅・タイトルの帯
     let fo = 0; for (const s of [0, .85]) if (t >= s && t < s + .7) fo = Math.max(fo, .32*Math.sin(Math.PI*(t - s)/.7));
@@ -138,12 +165,13 @@
     // ボス：落下 → 着地でつぶれる → 咆哮で膨らむ
     sp.copy(bossG.position); ss.copy(bossG.scale);
     let dy = 0, ky = 1, kx = 1;
+    const sq = OPT.squash !== false;
     if (t < T.drop) bossG.visible = false;
     else {
       bossG.visible = true;
-      if (t < T.land){ const u = (t - T.drop)/(T.land - T.drop); dy = (I.h*3 + 10)*(1 - u*u); ky = 1.15; kx = .9; }
-      else { const u = t - T.land; ky = 1 - .32*Math.exp(-u*5)*Math.cos(u*16); kx = 1/Math.sqrt(Math.max(.3, ky)); }
-      if (t >= T.roar && t < T.roar + 1.5){ const u = (t - T.roar)/1.5, e = Math.sin(Math.PI*Math.min(1, u*1.6))*(1 - u*.4); kx *= 1 + .14*e + .03*Math.sin(t*60)*e; ky *= 1 + .1*e; }
+      if (t < T.land){ const u = (t - T.drop)/(T.land - T.drop); dy = (I.h*3 + 10)*(1 - u*u); if (sq){ ky = 1.15; kx = .9; } }
+      else if (sq){ const u = t - T.land; ky = 1 - .32*Math.exp(-u*5)*Math.cos(u*16); kx = 1/Math.sqrt(Math.max(.3, ky)); }
+      if (sq && t >= T.roar && t < T.roar + 1.5){ const u = (t - T.roar)/1.5, e = Math.sin(Math.PI*Math.min(1, u*1.6))*(1 - u*.4); kx *= 1 + .14*e + .03*Math.sin(t*60)*e; ky *= 1 + .1*e; }
     }
     bossG.position.y += dy; bossG.scale.set(ss.x*kx, ss.y*ky, ss.z*kx);
 
