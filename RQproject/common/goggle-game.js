@@ -53,6 +53,10 @@ window.RQ_GOGGLE = 'self';   // goggle.html に「このページは自分で2�
 (function(){
   if (!window.RQ || !RQ.gog) return;
   const G = RQ.gog, el = id => document.getElementById(id);
+  // 枠の中では、全画面と横向き固定は枠（goggle.html）が持っている。
+  // ゲームの goggleStop() が screen.orientation.unlock() を呼ぶと、iframe の中からでもタブ全体の固定が外れて
+  // ロビー・ジョブ選択に戻った時に縦向きになってしまうので、枠の中では何もしないようにする
+  try { if (screen.orientation) screen.orientation.unlock = () => {}; } catch (e){}
   try { G.release(); } catch (e){}   // 背景カメラとPC中継を枠からゆずってもらう（取り合いを防ぐ）
 
   const code = G.code();
