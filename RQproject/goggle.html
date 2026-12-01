@@ -385,6 +385,7 @@ function onPage(fromLoad){
     fakeWii.oninputreport = null; RQG.onwii = RQG.onmsg = null; RQG.send({ t:'voice', cmd:'stop' }); mirrorStop();
     if (mode === '2d'){ showL(false); try { R.contentDocument.body.innerHTML = ''; } catch (e){} }   // 次のページは左右そろってから出す
   });
+  lockLandscape();   // 念のため：ページが切り替わるたびに横向き固定をかけ直す（中のページが外してしまっても戻る）
   const decl = win.RQ_GOGGLE;
   document.body.classList.toggle('unsup', decl !== '2d' && decl !== 'self');
   if (decl === 'self'){
@@ -419,6 +420,11 @@ async function start(){
   mode = '2d'; layout(); showL(false);   // 最初のページも左右そろってから出す
   L.src = startPage();
 }
+function lockLandscape(){
+  if (mode === 'off' || !document.fullscreenElement) return;   // 横向き固定は全画面の間だけ効く
+  try { const p = screen.orientation.lock('landscape'); if (p && p.catch) p.catch(() => {}); } catch (e){}
+}
+document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement) lockLandscape(); });
 let wl = null;
 function wakeLock(){ try { navigator.wakeLock.request('screen').then(w => wl = w, () => {}); } catch (e){} }
 document.addEventListener('visibilitychange', () => { if (mode !== 'off' && document.visibilityState === 'visible') wakeLock(); });
