@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RQ 変身テスト（Hensin）</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;color:#e8f6ff;font-family:system-ui,"Hiragino Sans",sans-serif;overflow:hidden;touch-action:manipulation}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+  #ov{pointer-events:none}
+  button,label.btn,select{background:#0d2a30;color:#7ae7ff;border:1px solid #7ae7ff88;border-radius:8px;padding:6px 10px;font:inherit;font-size:13px;cursor:pointer}
+  button:active,label.btn:active{background:#164650}
+  label.btn input{display:none}
+  #bar{position:fixed;top:0;left:0;right:0;z-index:5;background:rgba(0,10,14,.78);padding:6px 8px;font-size:13px;display:flex;flex-direction:column;gap:6px}
+  #bar .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  #bar.min .row:not(:first-child){display:none}
+  #bar input[type=range]{width:110px;vertical-align:middle}
+  #state{position:fixed;left:50%;top:16%;transform:translateX(-50%);z-index:4;pointer-events:none;text-align:center;
+    font-size:clamp(22px,5vw,40px);font-weight:900;letter-spacing:.08em;text-shadow:0 0 12px #000,0 0 4px #000;white-space:nowrap}
+  #state.small{font-size:clamp(14px,3vw,20px);top:auto;bottom:64px;opacity:.85}
+  #sub{position:fixed;left:50%;top:calc(16% + clamp(30px,6.5vw,52px));transform:translateX(-50%);z-index:4;pointer-events:none;
+    font-size:15px;text-shadow:0 0 6px #000,0 0 3px #000;white-space:nowrap}
+  #dbgBtns{position:fixed;right:8px;bottom:8px;z-index:5;display:flex;gap:6px}
+  #info{position:fixed;left:8px;bottom:8px;z-index:5;font:12px ui-monospace,monospace;background:rgba(0,0,0,.5);padding:4px 8px;border-radius:6px;white-space:pre}
+  .c-wait{color:#ffd35a}.c-ok{color:#5ee08a}.c-ng{color:#ff6b7a}.c-hen{color:#7ae7ff}
+</style>
+</head>
+<body>
+<video id="video" playsinline muted autoplay style="display:none"></video>
+<canvas id="c"></canvas>
+<canvas id="ov"></canvas>
+
+<div id="bar">
+  <div class="row">
+    <button id="barTgl" title="設定を開く/閉じる">☰</button>
+    <button id="camBtn">▶ カメラ開始</button>
+    <select id="camSel" title="使うカメラ">
+      <option value="user">前面カメラ</option>
+      <option value="environment">背面カメラ</option>
+    </select>
+    <label class="btn" title="自分を撮った動画をカメラの代わりに流す（1人テスト用）">📼 録画ファイル<input type="file" id="vidFile" accept="video/*"></label>
+    <label class="btn">🧍 VRM<input type="file" id="vrmFile" accept=".vrm"></label>
+    <button id="fsBtn" title="全画面">⛶</button>
+    <span id="status">VRMとカメラを準備してください</span>
+  </div>
+  <div class="row">
+    <label>アバターの大きさ <input type="range" id="avSize" min="1" max="1.6" step="0.01" value="1.15"> <b id="avSizeV">1.15</b></label>
+    <label><input type="checkbox" id="mirror" checked> 鏡写し</label>
+    <label>カメラ解像度 <select id="resSel"><option value="720">720p</option><option value="1080">1080p（カードが遠いとき）</option></select></label>
+    <label>カード認識の解像度 <select id="cardRes"><option value="640">640（近くにかざす）</option><option value="960" selected>960</option><option value="1280">1280（遠く）</option></select></label>
+    <label>負荷 <select id="perfSel"><option value="1">標準</option><option value="2">軽量（ポーズ推定を半分に）</option></select></label>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="showCenter"> 人が映っていない時も中央に表示（演出テスト用）</label>
+    <label><input type="checkbox" id="debug" checked> デバッグ表示（骨格・カード枠）</label>
+    <label class="btn" title="未指定なら合成音">🔔 待機音<input type="file" id="sbFile" accept="audio/*"></label>
+    <label class="btn" title="未指定なら合成音">💥 変身音<input type="file" id="hsFile" accept="audio/*"></label>
+  </div>
+  <div class="row" style="opacity:.75">キー操作: C＝カード認識を成立 / H＝「変身」 / R＝変身解除 / D＝デバッグ表示</div>
+</div>
+
+<div id="state"></div>
+<div id="sub"></div>
+<div id="dbgBtns">
+  <button id="dCard">カード</button>
+  <button id="dHen">変身</button>
+  <button id="dReset">リセット</button>
+</div>
+<div id="info"></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.162.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.162.0/examples/jsm/",
+  "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.1.0/lib/three-vrm.module.min.js"
+}}
+</script>
+<script type="module">
+// =====================================================================================
+// 変身テスト（1台・単体）
+//  カメラ（または録画ファイル）に人を映す → 変身カード(ArUco 4x4, ID1)を一定時間認識
+//  → 待機音×3 → 5秒「変身」受付 → 待機音×3 → 5秒受付 → 言わなければキャンセル
+//  → 「変身」を聞き取ったら、映っている人に頭の上からVRMを被せていく
+// 方式は live.html と同じAR合成（映像を背景に描き、人の位置・大きさにアバターを重ねる）。
+// 人物の切り抜きは使わず、アバターを少し大きくして生身を覆う。表情・指の認識もしない（軽くするため）。
+// 将来は hub が状態と音声を受け持つ予定。ここでは1台で流れと演出を確かめる。
+// =====================================================================================
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+
+const CDN = {
+  aruco: 'https://cdn.jsdelivr.net/npm/js-aruco2@2.0.0/src/',
+  mp: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14',
+  models: 'https://storage.googleapis.com/mediapipe-models/'
+};
+// ---- 調整用の値 ----
+const CARD_ID = 1;          // 変身カードのマーカーID（4x4辞書の1番）
+const CARD_HOLD_MS = 1000;  // この時間カードが見え続けたら待機に入る
+const CARD_GAP_MS = 350;    // この時間以内の見失いは「見え続けている」とみなす（手ブレ対策）
+const BEEP_N = 3;           // 1セットの待機音の回数
+const BEEP_GAP_MIN = 1.0;   // 待機音の間隔(秒)。音声ファイルが長ければその長さに合わせる
+const LISTEN_S = 5;         // 「変身」の受付時間(秒)
+const ROUNDS = 2;           // 待機音×3＋受付 を何セットまでやるか
+const SWEEP_S = 1.0;        // 頭の上から足元までマスクが下りる時間(秒)
+const CAM_HFOV = 62 * Math.PI / 180;   // カメラの水平画角(だいたいでOK)
+
+const $ = id => document.getElementById(id);
+const video = $('video');
+const say = t => $('status').textContent = t;
+const MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
+/* ---------- three.js ---------- */
+const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.localClippingEnabled = true;   // 「上からマスク」はアバターの材質に切断面を付けて行う
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30, 1, 0.03, 60);
+scene.add(new THREE.AmbientLight(0xffffff, 1.0));
+const dl = new THREE.DirectionalLight(0xffffff, 2.2); dl.position.set(1, 2, 3); scene.add(dl);
+
+// 背景: カメラ映像を画面いっぱいに（はみ出しは切る）
+const vidTex = new THREE.VideoTexture(video);
+vidTex.minFilter = vidTex.magFilter = THREE.LinearFilter; vidTex.generateMipmaps = false;
+const U = { uVideo: { value: vidTex }, uCrop: { value: new THREE.Vector2(1, 1) }, uMirror: { value: 1 }, uHasVideo: { value: 0 } };
+const bgQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+  uniforms: U, depthTest: false, depthWrite: false,
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.99, 1.0); }`,
+  fragmentShader: `
+    uniform sampler2D uVideo; uniform vec2 uCrop; uniform float uMirror, uHasVideo; varying vec2 vUv;
+    void main(){
+      if (uHasVideo < 0.5) { gl_FragColor = vec4(mix(vec3(0.0, 0.04, 0.06), vec3(0.02, 0.12, 0.16), vUv.y), 1.0); return; }
+      vec2 uv = vec2(0.5 + (vUv.x - 0.5) * uCrop.x, 0.5 + (vUv.y - 0.5) * uCrop.y);
+      if (uMirror > 0.5) uv.x = 1.0 - uv.x;
+      gl_FragColor = vec4(texture2D(uVideo, uv).rgb, 1.0);
+    }`
+}));
+bgQuad.frustumCulled = false; bgQuad.renderOrder = -1000; scene.add(bgQuad);
+
+// 変身の光のリング（切断面の高さに水平に置く）
+function makeRingTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
+  g.translate(256, 256); g.strokeStyle = g.fillStyle = '#fff'; g.shadowColor = '#fff'; g.shadowBlur = 14;
+  for (const [r, w] of [[244, 8], [222, 3], [180, 5]]) { g.lineWidth = w; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.stroke(); }
+  for (let i = 0; i < 48; i++) { const a = i / 48 * Math.PI * 2; g.save(); g.rotate(a); g.fillRect(-2, -212, 4, i % 4 ? 8 : 18); g.restore(); }
+  return new THREE.CanvasTexture(c);
+}
+const ring = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
+  map: makeRingTex(), color: 0x7ae7ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+ring.rotation.x = -Math.PI / 2; ring.visible = false; ring.renderOrder = 5; scene.add(ring);
+// 切断面: 法線が上向き → 「高さ h より上」だけ描かれる。constant = -h
+const clipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e4);
+
+// 2D重ね描き（カード枠・骨格・走査線）
+const ov = $('ov'), og = ov.getContext('2d');
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  const r = Math.min(devicePixelRatio, 2); ov.width = innerWidth * r; ov.height = innerHeight * r; og.setTransform(r, 0, 0, r, 0, 0);
+}
+addEventListener('resize', resize); resize();
+
+const crop = { cx: 1, cy: 1 };
+let mirror = $('mirror').checked;
+$('mirror').onchange = e => mirror = e.target.checked;
+const hasVideo = () => video.readyState >= 2 && video.videoWidth > 0;
+function updateView() {
+  const vw = video.videoWidth, vh = video.videoHeight, sa = innerWidth / innerHeight;
+  let fov = 30;
+  if (hasVideo()) {
+    const va = vw / vh;
+    crop.cx = Math.min(1, sa / va); crop.cy = Math.min(1, va / sa);
+    const vfov = 2 * Math.atan(Math.tan(CAM_HFOV / 2) / va);
+    fov = 2 * Math.atan(Math.tan(vfov / 2) * crop.cy) * 180 / Math.PI;
+  } else crop.cx = crop.cy = 1;
+  U.uCrop.value.set(crop.cx, crop.cy); U.uHasVideo.value = hasVideo() ? 1 : 0; U.uMirror.value = mirror ? 1 : 0;
+  if (Math.abs(fov - camera.fov) > 1e-4) { camera.fov = fov; camera.updateProjectionMatrix(); }
+}
+// 映像の正規化座標 → 画面の正規化座標
+const toScreenN = (x, y) => ({ x: 0.5 + ((mirror ? 1 - x : x) - 0.5) / crop.cx, y: 0.5 + (y - 0.5) / crop.cy });
+const pxScale = vw => innerWidth / (crop.cx * vw);   // 映像1pxが画面で何pxか
+
+/* ---------- 音（合成音。ファイルを選べば差し替え） ---------- */
+let ac = null;
+const snd = { standby: null, henshin: null };
+function audio() {
+  if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+  if (ac.state === 'suspended') ac.resume();
+  return ac;
+}
+function tone(t, f0, f1, dur, type = 'square', vol = 0.12) {
+  const a = audio(), o = a.createOscillator(), g = a.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+function noise(t, dur, f0, f1, vol = 0.25) {
+  const a = audio(), n = a.sampleRate * dur, b = a.createBuffer(1, n, a.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+  const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+  s.buffer = b; f.type = 'bandpass'; f.Q.value = 1.2; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(f).connect(g).connect(a.destination); s.start(t); s.stop(t + dur);
+}
+function playBuf(buf, vol = 1) {
+  const a = audio(), s = a.createBufferSource(), g = a.createGain(); g.gain.value = vol;
+  s.buffer = buf; s.connect(g).connect(a.destination); s.start();
+}
+const SFX = {
+  standby() {   // 「ピロロ・ピー」
+    if (snd.standby) return playBuf(snd.standby);
+    const t = audio().currentTime;
+    [988, 1319, 1760].forEach((f, i) => tone(t + i * 0.07, f, f, 0.07, 'square', 0.08));
+    tone(t + 0.22, 1319, 1319, 0.35, 'square', 0.09);
+  },
+  listen() { const t = audio().currentTime; tone(t, 660, 990, 0.12, 'sine', 0.12); },
+  henshin() {
+    if (snd.henshin) return playBuf(snd.henshin);
+    const t = audio().currentTime;
+    noise(t, 0.9, 300, 6000, 0.3);
+    [262, 330, 392, 523].forEach(f => tone(t + 0.15, f, f, 1.3, 'sawtooth', 0.05));
+    tone(t + 0.9, 140, 50, 0.5, 'sine', 0.5);
+  },
+  cancel() { const t = audio().currentTime; tone(t, 660, 220, 0.5, 'triangle', 0.15); },
+  tick() { const t = audio().currentTime; tone(t, 1760, 1760, 0.04, 'square', 0.05); }
+};
+const beepGap = () => Math.max(BEEP_GAP_MIN, snd.standby ? snd.standby.duration + 0.15 : 0);
+async function loadSnd(key, src) {
+  try {
+    const ab = typeof src === 'string' ? await (await fetch(src)).arrayBuffer() : await src.arrayBuffer();
+    snd[key] = await audio().decodeAudioData(ab);
+    return true;
+  } catch (e) { return false; }
+}
+$('sbFile').onchange = async e => { const f = e.target.files[0]; if (f && await loadSnd('standby', f)) say('待機音を差し替えました'); };
+$('hsFile').onchange = async e => { const f = e.target.files[0]; if (f && await loadSnd('henshin', f)) say('変身音を差し替えました'); };
+// 同じ場所に sounds/hensin_standby.mp3, sounds/hensin.mp3 を置けば自動で使う（無ければ合成音）
+function tryDefaultSounds() {
+  fetch('sounds/hensin_standby.mp3', { method: 'HEAD' }).then(r => { if (r.ok) loadSnd('standby', 'sounds/hensin_standby.mp3'); }).catch(() => {});
+  fetch('sounds/hensin.mp3', { method: 'HEAD' }).then(r => { if (r.ok) loadSnd('henshin', 'sounds/hensin.mp3'); }).catch(() => {});
+}
+
+/* ---------- カメラ / 録画ファイル ---------- */
+let stream = null;
+function stopStream() { if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } }
+async function refreshCams() {
+  try {
+    const keep = $('camSel').value, devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    const sel = $('camSel'); sel.innerHTML = '<option value="user">前面カメラ</option><option value="environment">背面カメラ</option>';
+    devs.forEach((d, i) => { const o = document.createElement('option'); o.value = 'id:' + d.deviceId; o.textContent = d.label || ('カメラ' + (i + 1)); sel.appendChild(o); });
+    if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+  } catch (e) {}
+}
+async function startCam() {
+  audio(); tryDefaultSounds();
+  stopStream(); video.removeAttribute('src'); video.loop = false;
+  const v = $('camSel').value, h = +$('resSel').value, w = Math.round(h * 16 / 9);
+  const c = { width: { ideal: w }, height: { ideal: h } };
+  if (v.startsWith('id:')) c.deviceId = { exact: v.slice(3) }; else c.facingMode = v;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: c, audio: false });
+  } catch (e) { say('カメラを開けません: ' + (e.message || e.name)); return; }
+  video.srcObject = stream; await video.play().catch(() => {});
+  const fm = stream.getVideoTracks()[0]?.getSettings?.().facingMode;
+  mirror = $('mirror').checked = v === 'user' || fm === 'user';
+  say('カメラ開始（' + video.videoWidth + '×' + video.videoHeight + '）');
+  refreshCams();
+  $('bar').classList.add('min');
+}
+$('camBtn').onclick = startCam;
+$('camSel').onchange = () => { if (stream) startCam(); };
+$('resSel').onchange = () => { if (stream) startCam(); };
+$('vidFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  audio(); tryDefaultSounds();
+  stopStream(); video.srcObject = null; video.src = URL.createObjectURL(f); video.loop = true;
+  await video.play().catch(() => {});
+  mirror = $('mirror').checked = false;
+  say('録画ファイルを再生中: ' + f.name);
+  $('bar').classList.add('min');
+};
+$('barTgl').onclick = () => $('bar').classList.toggle('min');
+$('fsBtn').onclick = () => { const d = document.documentElement; (document.fullscreenElement ? document.exitFullscreen() : (d.requestFullscreen || d.webkitRequestFullscreen).call(d))?.catch?.(() => {}); };
+$('avSize').oninput = e => $('avSizeV').textContent = (+e.target.value).toFixed(2);
+
+/* ---------- VRM ---------- */
+let vrm = null;
+const AV = { L: 1.15, SW: 0.3, T: 0.45 };   // アバターの寸法(m): 肩〜足首 / 肩幅 / 肩〜股関節
+const loader = new GLTFLoader();
+loader.register(p => new VRMLoaderPlugin(p));
+function onVRM(gltf, name) {
+  if (vrm) { scene.remove(vrm.scene); VRMUtils.deepDispose(vrm.scene); }
+  vrm = gltf.userData.vrm;
+  if (!vrm) { say('VRMではないファイルです'); return; }
+  VRMUtils.removeUnnecessaryVertices(gltf.scene); VRMUtils.combineSkeletons?.(gltf.scene);
+  VRMUtils.rotateVRM0(vrm);
+  vrm.scene.traverse(o => {   // 全材質に切断面を付けておく（演出中に付け外しすると描画プログラムの作り直しで一瞬止まるため）
+    if (!o.isMesh) return; o.frustumCulled = false;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) { m.clippingPlanes = [clipPlane]; m.needsUpdate = true; }
+  });
+  scene.add(vrm.scene);
+  measureAvatar();
+  vrm.scene.visible = false;
+  say('VRM読み込み完了: ' + name);
+}
+function loadVRMBuf(buf, name, save) {
+  say('VRM読み込み中…');
+  loader.parse(buf, '', g => { onVRM(g, name); if (save) idbPut({ buf, name }); }, err => { say('VRM読み込み失敗'); console.warn(err); });
+}
+$('vrmFile').onchange = async e => { const f = e.target.files[0]; if (f) loadVRMBuf(await f.arrayBuffer(), f.name, true); };
+// 前回読み込んだVRMを端末内(IndexedDB)に保存し、開き直しても使えるようにする
+function idb() { return new Promise((res, rej) => { const r = indexedDB.open('rq_hensin', 1); r.onupgradeneeded = () => r.result.createObjectStore('f'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+async function idbPut(v) { try { (await idb()).transaction('f', 'readwrite').objectStore('f').put(v, 'vrm'); } catch (e) {} }
+async function idbGet() { try { const db = await idb(); return await new Promise(res => { const q = db.transaction('f').objectStore('f').get('vrm'); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); } catch (e) { return null; } }
+(async () => {
+  const v = await idbGet();
+  if (v?.buf) return loadVRMBuf(v.buf, v.name || '保存済みVRM', false);
+  try { const r = await fetch('avatar.vrm'); if (r.ok) loadVRMBuf(await r.arrayBuffer(), 'avatar.vrm', false); } catch (e) {}   // 同じフォルダの avatar.vrm
+})();
+
+const boneW = (n, out) => { const b = vrm?.humanoid.getNormalizedBoneNode(n); return b ? b.getWorldPosition(out) : null; };
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _e = new THREE.Vector3();
+function shoulderMid(out) { const l = boneW('leftUpperArm', _a), r = boneW('rightUpperArm', _b); return l && r ? out.copy(l).add(r).multiplyScalar(0.5) : null; }
+function hipMid(out) { const l = boneW('leftUpperLeg', _a), r = boneW('rightUpperLeg', _b); return l && r ? out.copy(l).add(r).multiplyScalar(0.5) : null; }
+// 胴の中心（肩の中点と股関節の中点の間）。拡大の基準点にすると、上下に均等に広がって生身を覆いやすい
+function torsoMid(out) { const s = shoulderMid(_d); if (!s) return null; const h = hipMid(_e); return h ? out.copy(s).add(h).multiplyScalar(0.5) : out.copy(s); }
+function measureAvatar() {
+  vrm.scene.position.set(0, 0, 0); vrm.scene.updateMatrixWorld(true);
+  const g = n => boneW(n, new THREE.Vector3());
+  const la = g('leftUpperArm'), ra = g('rightUpperArm'), ll = g('leftUpperLeg'), rl = g('rightUpperLeg'), lf = g('leftFoot'), rf = g('rightFoot');
+  if (!(la && ra && ll && rl && lf && rf)) return;
+  const sh = la.clone().add(ra).multiplyScalar(0.5);
+  AV.SW = la.distanceTo(ra);
+  AV.L = sh.distanceTo(lf.clone().add(rf).multiplyScalar(0.5));
+  AV.T = sh.distanceTo(ll.clone().add(rl).multiplyScalar(0.5));
+}
+
+/* ---------- 全身ポーズ推定（MediaPipe Pose lite, 1人） ---------- */
+let pose = null, poseRes = null, LM = null, lastVT = -1, detN = 0, poseMs = 0;
+(async () => {
+  try {
+    const mp = await import(CDN.mp + '/vision_bundle.mjs');
+    const fs = await mp.FilesetResolver.forVisionTasks(CDN.mp + '/wasm');
+    const o = d => ({ baseOptions: { modelAssetPath: CDN.models + 'pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task', delegate: d },
+                      runningMode: 'VIDEO', numPoses: 1 });
+    try { pose = await mp.PoseLandmarker.createFromOptions(fs, o('GPU')); } catch (e) { pose = await mp.PoseLandmarker.createFromOptions(fs, o('CPU')); }
+  } catch (e) { console.warn(e); say('全身認識を読み込めません（「中央に表示」で演出だけ確認できます）'); }
+})();
+
+/* ---------- リターゲット（live.html と同じ計算） ---------- */
+const V = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+const X = new THREE.Vector3(1, 0, 0), NX = new THREE.Vector3(-1, 0, 0), DOWN = new THREE.Vector3(0, -1, 0);
+const lm = i => LM[mirror && i >= 11 ? (i % 2 ? i + 1 : i - 1) : i];
+const visOK = (t, ...ids) => ids.every(i => (lm(i).visibility ?? 0) > t);
+const dirOf = (a, b) => V.set((lm(b).x - lm(a).x) * (mirror ? -1 : 1), -(lm(b).y - lm(a).y), -(lm(b).z - lm(a).z)).normalize().clone();
+const restQ = () => vrm.scene.getWorldQuaternion(new THREE.Quaternion());
+let frameScale = 1;
+const kAdj = k => 1 - Math.pow(1 - k, frameScale);
+function setWorldRot(name, Qw, k = 0.5) {
+  k = kAdj(k);
+  const n = vrm.humanoid.getNormalizedBoneNode(name); if (!n) return;
+  const parentW = n.parent.getWorldQuaternion(new THREE.Quaternion());
+  n.quaternion.slerp(parentW.invert().multiply(Qw).multiply(restQ()), k);
+  n.updateMatrixWorld(true);
+}
+function setDir(name, rest, dir, k = 0.5) { setWorldRot(name, new THREE.Quaternion().setFromUnitVectors(rest, dir), k); }
+function setRot(name, q, k = 0.5) {
+  k = kAdj(k);
+  const n = vrm.humanoid.getNormalizedBoneNode(name); if (!n) return;
+  const R0 = restQ();
+  n.quaternion.slerp(R0.clone().invert().multiply(q).multiply(R0), k); n.updateMatrixWorld(true);
+}
+function applyPose() {
+  const I = () => new THREE.Quaternion();
+  const armDown = side => {
+    const s = side === 'left' ? 1 : -1, rest = side === 'left' ? X : NX, d = new THREE.Vector3(s * 0.18, -1, 0).normalize();
+    setDir(side + 'UpperArm', rest, d, 0.15); setDir(side + 'LowerArm', rest, d, 0.15);
+  };
+  const resetLegs = k => { for (const s of ['left', 'right']) { setRot(s + 'UpperLeg', I(), k); setRot(s + 'LowerLeg', I(), k); } };
+  if (!LM || !visOK(0.5, 11, 12)) { setRot('hips', I(), 0.1); setRot('spine', I(), 0.1); armDown('left'); armDown('right'); resetLegs(0.1); return; }
+  const full = visOK(0.5, 23, 24);
+  if (full) {
+    const hv = dirOf(24, 23), yaw = THREE.MathUtils.clamp(Math.atan2(-hv.z, hv.x), -1.2, 1.2);
+    const hipsQ = new THREE.Quaternion().setFromAxisAngle(UP, yaw);
+    setRot('hips', hipsQ, 0.4);
+    const mid = (a, b) => ({ x: (lm(a).x + lm(b).x) / 2, y: (lm(a).y + lm(b).y) / 2, z: (lm(a).z + lm(b).z) / 2 });
+    const sh = mid(11, 12), hp = mid(23, 24), mx = mirror ? -1 : 1;
+    const torso = new THREE.Vector3((sh.x - hp.x) * mx, -(sh.y - hp.y), -(sh.z - hp.z)).normalize();
+    setRot('spine', hipsQ.clone().invert().multiply(new THREE.Quaternion().setFromUnitVectors(UP, torso)), 0.4);
+  } else {
+    const sv = dirOf(12, 11);
+    const yaw = THREE.MathUtils.clamp(Math.atan2(-sv.z, sv.x), -1.2, 1.2), roll = THREE.MathUtils.clamp(Math.atan2(sv.y, Math.hypot(sv.x, sv.z)), -0.5, 0.5);
+    setRot('hips', I(), 0.2);
+    setRot('spine', I().slerp(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, roll, 'YXZ')), 0.7), 0.4);
+  }
+  for (const [side, sh_, el, wr] of [['left', 11, 13, 15], ['right', 12, 14, 16]]) {
+    const rest = side === 'left' ? X : NX;
+    if (visOK(0.4, sh_, el)) setDir(side + 'UpperArm', rest, dirOf(sh_, el)); else armDown(side);
+    if (visOK(0.4, el, wr)) setDir(side + 'LowerArm', rest, dirOf(el, wr));
+  }
+  if (!full) { resetLegs(0.2); return; }
+  for (const [side, hi, kn, an] of [['left', 23, 25, 27], ['right', 24, 26, 28]]) {
+    if (visOK(0.7, hi, kn, an)) { setDir(side + 'UpperLeg', DOWN, dirOf(hi, kn)); setDir(side + 'LowerLeg', DOWN, dirOf(kn, an)); }
+    else { setRot(side + 'UpperLeg', I(), .1); setRot(side + 'LowerLeg', I(), .1); }
+  }
+}
+
+/* ---------- 人の位置・大きさ → アバターの配置 ---------- */
+// 大きさの基準 S = 「肩の中点〜足首の中点」の画面上の長さ。肩幅と胴の長さからアバターの体型比で推定する
+const trk = { has: false, tgt: null, sx: 0, sy: 0, logS: 0, seenT: -1e9 };
+const cosOf = v => Math.hypot(v.x, v.y) / Math.max(1e-6, v.length());
+function measure() {
+  const L2 = poseRes?.landmarks?.[0];
+  if (!L2 || !LM) return null;
+  const vw = video.videoWidth, vh = video.videoHeight; if (!vw) return null;
+  const vis = (i, t) => (L2[i].visibility ?? 0) > t;
+  const inV = i => L2[i].x > 0.01 && L2[i].x < 0.99 && L2[i].y > 0.01 && L2[i].y < 0.99;
+  if (!vis(11, 0.5) || !vis(12, 0.5)) return null;
+  const px = i => new THREE.Vector2(L2[i].x * vw, L2[i].y * vh);
+  const mid = (a, b) => px(a).add(px(b)).multiplyScalar(0.5);
+  const wv = i => new THREE.Vector3(LM[i].x, LM[i].y, LM[i].z);
+  const shM = mid(11, 12), sw = px(11).distanceTo(px(12)), swC = cosOf(wv(12).sub(wv(11)));
+  const hipsOK = vis(23, 0.5) && vis(24, 0.5) && inV(23) && inV(24);
+  const hpM = hipsOK ? mid(23, 24) : null;
+  const torso = hipsOK ? shM.distanceTo(hpM) : 0;
+  const tC = hipsOK ? cosOf(wv(23).add(wv(24)).sub(wv(11)).sub(wv(12))) : 1;
+  const ksw = AV.SW / AV.L, kt = AV.T / AV.L;
+  let sum = sw / Math.max(0.55, swC) / ksw, wsum = 1;
+  if (hipsOK) { sum += 1.3 * torso / Math.max(0.6, tC) / kt; wsum += 1.3; }
+  const Sv = sum / wsum;                                    // 映像px
+  const c = hipsOK ? shM.clone().add(hpM).multiplyScalar(0.5) : shM.clone().add(new THREE.Vector2(0, Sv * kt / 2));   // 胴の中心
+  const s = toScreenN(c.x / vw, c.y / vh);
+  return { sx: s.x * innerWidth, sy: s.y * innerHeight, S: Sv * pxScale(vw) };
+}
+let present = false;
+function placeAvatar(dt) {
+  let sx, sy, S, snap = false;
+  if (present && trk.tgt) {
+    const t = trk.tgt;
+    if (!trk.has) { trk.sx = t.sx; trk.sy = t.sy; trk.logS = Math.log(t.S); trk.has = true; snap = true; }
+    else {
+      const kp = 1 - Math.exp(-dt * 14), ks = 1 - Math.exp(-dt * 7);
+      trk.sx += (t.sx - trk.sx) * kp; trk.sy += (t.sy - trk.sy) * kp; trk.logS += (Math.log(t.S) - trk.logS) * ks;
+    }
+    sx = trk.sx; sy = trk.sy; S = Math.exp(trk.logS);
+  } else if ($('showCenter').checked) { sx = innerWidth / 2; sy = innerHeight * 0.5; S = innerHeight * 0.42; trk.has = false; }
+  else return false;
+  S *= +$('avSize').value;   // 少し大きめにして生身を覆う
+  const tn = Math.tan(camera.fov * Math.PI / 360);
+  const d = Math.max(0.2, AV.L * innerHeight / (2 * tn * S));
+  const target = _c.set((sx / innerWidth * 2 - 1) * tn * camera.aspect * d, (1 - sy / innerHeight * 2) * tn * d, -d);
+  vrm.scene.updateMatrixWorld(true);
+  const cur = torsoMid(_b.set(0, 0, 0)); if (!cur) return false;
+  vrm.scene.position.add(target.sub(cur));
+  vrm.scene.updateMatrixWorld(true);
+  if (snap) vrm.springBoneManager?.reset?.();
+  return true;
+}
+// 演出用: アバターの体の範囲（ワールド座標）
+const body = { cx: 0, cz: -3, y0: -1, y1: 0.5, rad: 0.4, ok: false };
+function updateBody() {
+  const sh = shoulderMid(_c); if (!sh) return;
+  const lf = boneW('leftFoot', _a), rf = boneW('rightFoot', _b), hd = boneW('head', _d);
+  body.cx = sh.x; body.cz = sh.z;
+  body.y0 = lf && rf ? Math.min(lf.y, rf.y) - 0.08 : sh.y - AV.L - 0.08;
+  body.y1 = hd ? hd.y + 0.25 : sh.y + 0.45;
+  body.rad = AV.SW * 1.4 + 0.1; body.ok = true;
+}
+
+/* ---------- カード認識（ArUco 4x4 を Worker で。画面が止まらないように） ---------- */
+const card = { ready: false, busy: false, seenAt: -1e9, holdStart: null, corners: null, armed: true, ms: 0, n: 0, rate: 0, rateT: 0, err: '' };
+const cardCv = document.createElement('canvas'), cardCtx = cardCv.getContext('2d', { willReadFrequently: true });
+const workerSrc = `
+  try {
+    importScripts('${CDN.aruco}cv.js', '${CDN.aruco}aruco.js', '${CDN.aruco}dictionaries/aruco_4x4_1000.js');
+    // OpenCV の DICT_4X4_50 と同じ（4x4_1000 の先頭50個）。数を絞ると誤読が減る
+    AR.DICTIONARIES.RQ_4X4_50 = { nBits: 16, tau: null, codeList: AR.DICTIONARIES.ARUCO_4X4_1000.codeList.slice(0, 50) };
+    var det = new AR.Detector({ dictionaryName: 'RQ_4X4_50', maxHammingDistance: 2 });   // 1ビットの読み違いまで許す
+    postMessage({ ready: true });
+  } catch (e) { postMessage({ err: String(e && e.message || e) }); }
+  onmessage = function (e) {
+    var w = e.data.w, h = e.data.h, t = performance.now();
+    var ms = det.detect({ width: w, height: h, data: new Uint8ClampedArray(e.data.buf) });
+    postMessage({ ms: ms.map(function (m) { return { id: m.id, c: m.corners.map(function (p) { return [p.x / w, p.y / h]; }) }; }), t: performance.now() - t, buf: e.data.buf }, [e.data.buf]);
+  };`;
+const cardWorker = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' })));
+cardWorker.onerror = e => { card.err = 'カード認識を読み込めません'; console.warn(e); };
+cardWorker.onmessage = e => {
+  const m = e.data;
+  if (m.ready) { card.ready = true; return; }
+  if (m.err) { card.err = 'カード認識エラー: ' + m.err; return; }
+  card.busy = false; card.ms = m.t; card.n++;
+  const f = m.ms.find(x => x.id === CARD_ID);
+  if (f) onCardSeen(f.c);
+};
+function cardStep(now) {
+  if (!card.ready || card.busy || !hasVideo()) return;
+  if (state !== 'idle') return;   // カードを探すのは「通常」のときだけ
+  const w = Math.min(+$('cardRes').value, video.videoWidth), h = Math.round(w * video.videoHeight / video.videoWidth);
+  if (cardCv.width !== w || cardCv.height !== h) { cardCv.width = w; cardCv.height = h; }
+  cardCtx.drawImage(video, 0, 0, w, h);
+  const img = cardCtx.getImageData(0, 0, w, h);
+  card.busy = true;
+  cardWorker.postMessage({ w, h, buf: img.data.buffer }, [img.data.buffer]);
+}
+function onCardSeen(corners) {
+  const now = performance.now();
+  card.corners = corners; card.seenAt = now;
+  if (!card.armed || state !== 'idle') return;
+  if (card.holdStart === null) { card.holdStart = now; SFX.tick(); }
+}
+function cardHoldUpdate(now) {
+  if (now - card.seenAt > CARD_GAP_MS) { card.holdStart = null; card.corners = null; card.armed = true; }   // 見えなくなったら次のかざしを受け付ける
+  if (state === 'idle' && card.holdStart !== null && now - card.holdStart >= CARD_HOLD_MS) startStandby();
+}
+const cardProg = now => card.holdStart === null ? 0 : Math.min(1, (now - card.holdStart) / CARD_HOLD_MS);
+
+/* ---------- 音声認識（「変身」。RQ_index の「ハロー・ニューワールド」と同じやり方） ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, recOn = false, recWant = false, heard = '';
+const stale = new Set();   // 受付時間の外で聞こえた「変身」（その結果がまだ確定前で流れてきても受け付けない）
+const TARGET = 'ヘンシン';
+function kata(s) { return s.replace(/[ぁ-ゖ]/g, c => String.fromCharCode(c.charCodeAt(0) + 0x60)); }
+function normH(s) {
+  return kata(s.toLowerCase())
+    .replace(/[\s、。,.!！?？・ー〜~'"「」『』\-]/g, '')
+    .replace(/hen+s?h?in+|henshi/g, 'ヘンシン')
+    .replace(/変身|返信|変心|変針|偏心|変信|辺心/g, 'ヘンシン');
+}
+function lev(a, b) {
+  const m = a.length, n = b.length, d = Array.from({ length: m + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= n; j++) d[0][j] = j;
+  for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[m][n];
+}
+function isHenshin(raw) {
+  const s = normH(raw); if (!s) return false;
+  if (s.includes(TARGET)) return true;
+  for (let L = TARGET.length - 1; L <= TARGET.length + 1; L++)   // 1文字の聞き間違いは許す（「ヘンシ」「エンシン」など）
+    for (let i = 0; i + L <= s.length; i++) if (lev(s.substr(i, L), TARGET) <= 1) return true;
+  return false;
+}
+function recStart() {
+  if (!SR || recOn || !recWant) return;
+  stale.clear();
+  rec = new SR(); rec.lang = 'ja-JP'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 5;
+  rec.onresult = e => {
+    let last = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i];
+      let hit = false;
+      for (let k = 0; k < r.length; k++) if (isHenshin(r[k].transcript)) { hit = true; break; }
+      if (hit) { if (listening() && !stale.has(i)) { heard = '「' + r[0].transcript + '」'; return onVoiceHenshin(); } if (!listening()) stale.add(i); }
+      last = r[0].transcript;
+    }
+    if (last) heard = '「' + last + '」';
+  };
+  rec.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') heard = 'マイクが許可されていません';
+    else if (e.error === 'network') heard = '音声認識サーバーに接続できません（ネット接続が必要）';
+    else if (e.error === 'audio-capture') heard = 'マイクが見つからないか、他のアプリが使用中です';
+    else if (e.error !== 'no-speech' && e.error !== 'aborted') heard = '認識エラー: ' + e.error;
+  };
+  rec.onend = () => { recOn = false; if (recWant) setTimeout(recStart, 80); };   // 途中で切れたら張り直す
+  try { rec.start(); recOn = true; } catch (e) {}
+}
+function recBegin() { recWant = true; heard = ''; recStart(); }
+function recEnd() { recWant = false; if (rec && recOn) { try { rec.abort(); } catch (e) {} } }
+
+/* ---------- 変身の状態 ---------- */
+// idle(通常) → standby(待機音×3 → 受付5秒 を ROUNDS 回) → henshin(上からマスク) → done(変身済み)
+//                         └ 受付で言わなければ → cancel → idle
+let state = 'idle', stT = 0;
+const sb = { round: 1, phase: 'beep', t0: 0, beeps: 0 };
+const nowS = () => performance.now() / 1000;
+const listening = () => state === 'standby' && sb.phase === 'listen';
+function setState(s) { state = s; stT = nowS(); }
+function startStandby() {
+  setState('standby'); sb.round = 1; sb.phase = 'beep'; sb.t0 = nowS(); sb.beeps = 0;
+  card.holdStart = null; card.armed = false;
+  recBegin();   // 待機音のあいだに認識を立ち上げておく（受付開始に間に合わせる）
+}
+function standbyUpdate() {
+  const t = nowS() - sb.t0, gap = beepGap();
+  if (sb.phase === 'beep') {
+    while (sb.beeps < BEEP_N && t >= sb.beeps * gap) { SFX.standby(); sb.beeps++; }
+    if (t >= BEEP_N * gap) { sb.phase = 'listen'; sb.t0 = nowS(); SFX.listen(); }
+  } else if (t >= LISTEN_S) {
+    if (sb.round < ROUNDS) { sb.round++; sb.phase = 'beep'; sb.t0 = nowS(); sb.beeps = 0; }
+    else cancelStandby();
+  }
+}
+function cancelStandby() { recEnd(); setState('cancel'); SFX.cancel(); }
+function onVoiceHenshin() { if (listening()) startHenshin(); }
+function startHenshin() {
+  recEnd(); setState('henshin'); SFX.henshin();
+  trk.has = false;   // 位置を即座に合わせ直す
+  vrm?.springBoneManager?.reset?.();
+}
+function resetAll() {
+  recEnd(); setState('idle'); card.holdStart = null; card.armed = false;
+  clipPlane.constant = 1e4; ring.visible = false; if (vrm) vrm.scene.visible = false;
+}
+// デバッグ操作（1人テスト用）
+function dbgCard() { if (state === 'idle') startStandby(); }
+function dbgHen() { if (state === 'standby') startHenshin(); }   // 受付時間外でも押せば変身（演出確認用）
+$('dCard').onclick = () => { audio(); dbgCard(); };
+$('dHen').onclick = () => { audio(); dbgHen(); };
+$('dReset').onclick = () => { audio(); resetAll(); };
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  const k = e.key.toLowerCase(); audio();
+  if (k === 'c') dbgCard(); else if (k === 'h') dbgHen(); else if (k === 'r') resetAll();
+  else if (k === 'd') $('debug').checked = !$('debug').checked;
+});
+
+// 変身演出（頭の上 → 足元へ切断面を下ろす）。戻り値: アバターを表示するか
+const ease = x => x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+let sweepH = null;
+function henshinUpdate(placed) {
+  const t = nowS() - stT;
+  if (state === 'henshin') {
+    const p = Math.min(1, t / SWEEP_S);
+    if (placed && body.ok) {
+      const h = body.y1 + (body.y0 - body.y1) * ease(p);
+      clipPlane.constant = -h; sweepH = h;
+      ring.visible = true; ring.position.set(body.cx, h, body.cz); ring.scale.setScalar(body.rad * 2);
+      ring.rotation.z += 0.08; ring.material.opacity = Math.min(1, t * 6) * 0.95;
+    } else { clipPlane.constant = 1e4; ring.visible = false; sweepH = null; }
+    if (p >= 1 && t >= SWEEP_S + 0.1) { setState('done'); clipPlane.constant = 1e4; }
+    return true;
+  }
+  sweepH = null;
+  if (state === 'done') {
+    const f = Math.max(0, 1 - t * 3);   // リングを消していく
+    ring.material.opacity = f * 0.95; ring.visible = f > 0 && placed; if (placed) { ring.position.y = body.y0; ring.rotation.z += 0.04; }
+    clipPlane.constant = 1e4;
+    return true;
+  }
+  ring.visible = false;
+  return false;
+}
+
+/* ---------- 画面表示 ---------- */
+function stateText(now) {
+  const el = $('state'), sub = $('sub'); el.classList.remove('small');
+  const t = nowS() - stT;
+  if (state === 'idle') {
+    const p = cardProg(now);
+    el.className = 'c-wait'; el.textContent = p > 0 ? 'カード認識中… ' + Math.round(p * 100) + '%' : '';
+    sub.textContent = card.err || (p > 0 ? '' : (!card.ready ? 'カード認識を準備中…' : hasVideo() ? 'カードをかざしてください' : ''));
+  } else if (state === 'standby') {
+    el.className = 'c-hen';
+    if (sb.phase === 'beep') { el.textContent = '変身待機中'; sub.textContent = heard; }
+    else { el.textContent = '「変身」と言ってください  ' + Math.max(0, LISTEN_S - (nowS() - sb.t0)).toFixed(1); sub.textContent = SR ? heard : '音声認識に非対応のブラウザです（[変身]ボタン / Hキー）'; }
+  } else if (state === 'henshin') { el.className = 'c-hen'; el.textContent = '変身中'; sub.textContent = heard; }
+  else if (state === 'done') {
+    if (t < 2) { el.className = 'c-ok'; el.textContent = '変身完了'; sub.textContent = vrm ? '' : 'VRMが読み込まれていません'; }
+    else { el.className = 'c-ok small'; el.textContent = '変身済み（R / リセットで解除）'; sub.textContent = ''; }
+  } else if (state === 'cancel') { el.className = 'c-ng'; el.textContent = '変身キャンセル'; sub.textContent = ''; if (t > 1.5) { setState('idle'); } }
+}
+const POSE_LINKS = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
+const toPx = (x, y) => { const s = toScreenN(x, y); return [s.x * innerWidth, s.y * innerHeight]; };
+function drawOverlay(now) {
+  og.clearRect(0, 0, innerWidth, innerHeight);
+  const dbg = $('debug').checked;
+  if (dbg && present && poseRes?.landmarks?.[0]) {
+    const n = poseRes.landmarks[0]; og.strokeStyle = '#5ee08a'; og.lineWidth = 2; og.beginPath();
+    for (const [a, b] of POSE_LINKS) { og.moveTo(...toPx(n[a].x, n[a].y)); og.lineTo(...toPx(n[b].x, n[b].y)); }
+    og.stroke();
+  }
+  // カード枠と、認識の進み具合（枠のまわりのリング）
+  if (card.corners && now - card.seenAt < CARD_GAP_MS && (dbg || state === 'idle')) {
+    const pts = card.corners.map(c => toPx(c[0], c[1]));
+    og.strokeStyle = card.armed ? '#ffd35a' : '#888'; og.lineWidth = 3; og.beginPath();
+    pts.forEach((p, i) => i ? og.lineTo(...p) : og.moveTo(...p)); og.closePath(); og.stroke();
+    const p = cardProg(now);
+    if (p > 0 && state === 'idle') {
+      const cx = pts.reduce((s, q) => s + q[0], 0) / 4, cy = pts.reduce((s, q) => s + q[1], 0) / 4;
+      const r = Math.max(...pts.map(q => Math.hypot(q[0] - cx, q[1] - cy))) + 14;
+      og.strokeStyle = '#7ae7ff'; og.lineWidth = 6; og.shadowColor = '#7ae7ff'; og.shadowBlur = 12;
+      og.beginPath(); og.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 2); og.stroke(); og.shadowBlur = 0;
+    }
+  }
+  // 変身の走査線（切断面の高さに、体の幅だけ光る線）
+  if (sweepH !== null && body.ok) {
+    const L = _a.set(body.cx - body.rad, sweepH, body.cz).project(camera), R = _b.set(body.cx + body.rad, sweepH, body.cz).project(camera);
+    const y = (1 - L.y) / 2 * innerHeight, x0 = (L.x + 1) / 2 * innerWidth, x1 = (R.x + 1) / 2 * innerWidth;
+    const g = og.createLinearGradient(x0, 0, x1, 0);
+    g.addColorStop(0, 'rgba(122,231,255,0)'); g.addColorStop(0.2, 'rgba(200,250,255,1)'); g.addColorStop(0.8, 'rgba(200,250,255,1)'); g.addColorStop(1, 'rgba(122,231,255,0)');
+    og.fillStyle = g; og.shadowColor = '#7ae7ff'; og.shadowBlur = 24; og.fillRect(x0, y - 3, x1 - x0, 6); og.shadowBlur = 0;
+  }
+}
+
+/* ---------- メインループ ---------- */
+const clock = new THREE.Clock();
+let fps = 0, fpsN = 0, fpsT = 0;
+function loop() {
+  requestAnimationFrame(loop);
+  const now = performance.now(), dt = Math.min(clock.getDelta(), 0.1);
+  frameScale = Math.min(dt * 60, 4);
+  updateView();
+  // 全身ポーズ推定（新しい映像フレームが来たときだけ）
+  if (pose && hasVideo() && video.currentTime !== lastVT) {
+    lastVT = video.currentTime;
+    if (++detN % +$('perfSel').value === 0) {
+      const t0 = performance.now();
+      try { poseRes = pose.detectForVideo(video, t0); LM = poseRes.worldLandmarks?.[0] || null; } catch (e) { console.warn(e); }
+      poseMs = performance.now() - t0;
+      const m = measure(); if (m) { trk.tgt = m; trk.seenT = now; }
+    }
+  }
+  const wasPresent = present;
+  present = now - trk.seenT < 400;
+  if (present && !wasPresent) trk.has = false;
+  cardStep(now);
+  cardHoldUpdate(now);
+  if (state === 'standby') standbyUpdate();
+
+  let placed = false;
+  if (vrm) {
+    applyPose();
+    placed = placeAvatar(dt);
+    vrm.update(dt);
+    updateBody();
+  }
+  const show = henshinUpdate(placed);
+  if (vrm) vrm.scene.visible = show && placed;
+
+  renderer.render(scene, camera);
+  drawOverlay(now);
+  stateText(now);
+  // 情報表示
+  fpsN++; if (now - fpsT > 1000) { fps = fpsN * 1000 / (now - fpsT); fpsN = 0; fpsT = now; card.rate = card.n; card.n = 0; }
+  $('info').textContent = `${fps.toFixed(0)}fps  ポーズ ${pose ? poseMs.toFixed(0) + 'ms' : '未読込'}  ${present ? '人:検出' : '人:なし'}\n`
+    + `カード ${card.ready ? card.ms.toFixed(0) + 'ms ' + card.rate + '回/秒' : '準備中'}  状態 ${state}${state === 'standby' ? ' ' + sb.round + '/' + ROUNDS + ' ' + sb.phase : ''}`;
+}
+loop();
+
+// テストや外部からの確認用
+window.HENSIN = { get state() { return state; }, get sb() { return { ...sb }; }, get card() { return card; }, get present() { return present; },
+  startStandby: dbgCard, henshin: dbgHen, reset: resetAll, voice: t => { heard = t; if (isHenshin(t) && listening()) onVoiceHenshin(); }, isHenshin };
+</script>
+</body>
+</html>
