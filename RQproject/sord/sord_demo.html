@@ -1228,8 +1228,7 @@ const wii = { dev:null, leds:1, a:false, b:false, aT:0, pA:false, pPlus:false, p
               still:{ on:false, t0:0, t1:0, dur:0, pose:'flat', px:0, py:0, pz:0, last:null, fired:false },   // 静止（溜め・聖剣チャージ）
               zan:{ sg:0, n:0, t0:0, last:0, cd:0 },                                                            // 斬鉄剣の上下揺れ
               pU:false, pD:false, pL:false, pR:false,
-              cal:{ z:[128, 128, 128], g:[26, 26, 26], ok:false },
-              nun:{ seen:-1e9, ext:false, extT:-1e9, reT:-1e9, retry:0, c:false, z:false, a:1, pk:1, g1:51, prev:0, swT:-1e9, pend:0, gv:null, fake:false, n:0 },
+              nun:{ seen:-1e9, ext:false, c:false, z:false, a:1, pk:1, g1:51, prev:0, swT:-1e9, pend:0, gv:null, fake:false, n:0 },
               hist:{ R:[], N:[] },
               mp:{ state:'off', ok:false, calibrated:false, zero:[8192, 8192, 8192], cal:null, calPct:0, up:null, upT:0, lastValid:0, sw:null, ring:[], to:0, wmag:0, wT:0 } };
 function wiiMsg(t){ const el = $('wiiStat'); el.textContent = t; clearTimeout(wiiMsg.to); if (t) wiiMsg.to = setTimeout(() => el.textContent = '', 4000); }   // 画面のお知らせは4秒で消す（詳しくはメニューのリモコンログ）
@@ -1241,21 +1240,10 @@ function setCtl(){   // 練習モードは Wiiリモコン専用
 const wsend = async (id, bytes) => { if (!wii.dev) return; try { await wii.dev.sendReport(id, new Uint8Array(bytes)); } catch (e){} };
 const wLed = (r = 0) => wsend(0x11, [(wii.leds << 4) | r]);
 function wiiRumble(ms){ if (!wii.dev) return; wLed(1); clearTimeout(wii.rt); wii.rt = setTimeout(() => wLed(0), ms); }
-// 加速度の校正値（リモコン内蔵メモリ 0x0016〜: 0g の値と 1g の値）。読めなければ 0g=128, 1g=+26 のまま
-function wiiCalRead(d){
-  if (d.byteLength < 16) return;
-  const se = d.getUint8(2), addr = (d.getUint8(3) << 8) | d.getUint8(4);
-  if ((se & 0x0f) || addr !== 0x0016) return;
-  const b = i => d.getUint8(5 + i), z = [b(0), b(1), b(2)], g = [b(4) - b(0), b(5) - b(1), b(6) - b(2)];
-  if (g.some(v => v < 10 || v > 60)){ dbg(`加速度の校正値が不正 → 既定値のまま（0g=${z} 1g差=${g}）`); return; }
-  wii.cal = { z, g, ok:true }; wii.gok = false;
-  dbg(`加速度の校正値を読み込み 0g=${z.join('/')} 1g差=${g.join('/')}`);
-}
 async function openWii(d){
   wii.dev = d; if (!d.opened) await d.open();
   d.oninputreport = onWii;   // 再接続しても二重登録にならないよう代入式にする
   wii.gok = false;
-  await wsend(0x17, [0x00, 0x00, 0x00, 0x16, 0x00, 0x0A]); await wsleep(100);   // 加速度の校正値を読む（応答は 0x21）
   await wiiEnableMP();
   await wLed();
   setCtl('wii'); wiiMsg('🎮 Wii: 接続中');
@@ -1302,7 +1290,6 @@ if ('hid' in navigator){
 function onWii(e){
   const d = e.data, id = e.reportId, now = performance.now(), ts = e.timeStamp || now;
   if (id === 0x20){ wsend(0x12, [0x04, wii.mode]); return; }   // ステータス応答(MotionPlus有効化後にも来る)でモードが戻るので再設定
-  if (id === 0x21){ wiiCalRead(d); return; }   // メモリ読み出しの応答（加速度の校正値）
   if (id !== 0x31 && id !== 0x35) return;
   if (id !== wii.mode && now - wii.modeT > 1000){ wii.modeT = now; wsend(0x12, [0x04, wii.mode]); }
   const b0 = d.getUint8(0), b1 = d.getUint8(1);
@@ -1321,7 +1308,7 @@ function onWii(e){
     if (menuOn){ if (U && !wii.pU) mnMove(-1); if (Dn && !wii.pD) mnMove(1); if (Lf && !wii.pL) mnSlide(-1); if (Rt && !wii.pR) mnSlide(1); if (pressA) mnPress(); }
     wii.pU = U; wii.pD = Dn; wii.pL = Lf; wii.pR = Rt; }
   // 加速度（0g=128, 1g≒26）
-  const C = wii.cal, x = (d.getUint8(2) - C.z[0])/C.g[0], y = (d.getUint8(3) - C.z[1])/C.g[1], z = (d.getUint8(4) - C.z[2])/C.g[2], m = Math.hypot(x, y, z);
+  const x = (d.getUint8(2) - 128)/26, y = (d.getUint8(3) - 128)/26, z = (d.getUint8(4) - 128)/26, m = Math.hypot(x, y, z);   // 加速度（0g=128, 1g≒26。リモコンごとの補正はしない）
   if (Math.abs(m - 1) < .12){   // ほぼ静止している時だけ重力方向を更新
     if (!wii.gok){ wii.gx = x; wii.gy = y; wii.gz = z; wii.gok = true; }
     else { wii.gx += (x - wii.gx)*.2; wii.gy += (y - wii.gy)*.2; wii.gz += (z - wii.gz)*.2; }
@@ -1352,7 +1339,7 @@ function onWii(e){
 // ===== ソードスキル（MotionPlusのジャイロで 縦斬り→横斬り を判定）=====
 // ジャイロ積分で「上向きベクトル」を追い、角速度を 水平軸まわり(=縦斬り成分) と 鉛直軸まわり(=横斬り成分) に分解する。
 // 握りが回っても縦/横を判定できる（センサー軸 yaw/roll/pitch は縦横に一対一対応しないため）。
-const sk = { on:true, win:1.5, sqWin:1.1, rB:.18, rA:.30, minPk:600, mult:5, dbg:false, st:0, last:null, armedAt:0, lastHead:'',
+const sk = { on:true, win:1.5, sqWin:1.1, rB:.18, rA:.30, minPk:600, mult:5, dbg:(() => { try { return localStorage.getItem('rq_show_log') === '1'; } catch (e){ return false; } })(), st:0, last:null, armedAt:0, lastHead:'',
              heavyV:400, heavyH:260, spin:360, thrustA:4.0, thrustRot:150, thrustPk:800, lastR:null, lr:false, dual:true, pass:true, nunTh:1.8, dualSim:.65, dbgT:0,
              hid:true, exHold:1.0, chMin:.8, preGap:.8, zanA:1.3, zanN:4, tipFlip:true };   // 隠しコマンド（スライムから・フリー練習のみ）
 const GY = { SLOW:440/8192, FAST:2000/440, PRE:120, HOLD:150, MAXSW:1500, CAL_MS:1000, CAL_STD:80, UP_GAIN:.03, UP_TOL:.15 };
@@ -1396,16 +1383,10 @@ function wiiGyro(d, ax, ay, az, a, t, held){
   if (wii.passOn && !allFF && !all0 && (e[5] & 3) === 0){ nunFeed(e); return; }   // パススルー: byte5下位2bit=00 がヌンチャクのデータ
   const valid = !allFF && !all0 && (e[5] & 3) === 2;   // byte5下位2bit=10 がMotionPlusデータ
   if (!valid){ if (m.ok && t - m.lastValid > 1000){ m.ok = false; m.state = 'lost'; m.sw = null; dbg('ジャイロのデータが止まりました'); } return; }
-  // byte4 bit0 = 拡張(ヌンチャク)接続。起動後に挿した時は併用モードを掛け直さないとヌンチャクのデータが来ないので、自動で再起動する
+  // byte4 bit0 = 拡張(ヌンチャク)接続
   { const n = wii.nun, ext = !!(e[4] & 1);
-    if (ext && !n.ext){ n.extT = t; dbg('ヌンチャクの接続を検出'); }
-    if (!ext && n.ext){ n.retry = 0; dbg('ヌンチャクが外れました'); }
-    n.ext = ext;
-    if (ext && sk.dual && sk.pass && t - n.seen > 1500 && t - n.extT > 600 && t - (n.reT || -1e9) > 4000 && (n.retry || 0) < 3){
-      n.reT = t; n.retry = (n.retry || 0) + 1;
-      dbg(`ヌンチャクのデータが来ない → 併用モードで再起動（${n.retry}/3）`); wiiEnableMP(true, true); return;
-    }
-    if (!ext && t - n.seen > 1500) n.retry = 0; }
+    if (ext && !n.ext) dbg('ヌンチャクの接続を検出'); else if (!ext && n.ext) dbg('ヌンチャクが外れました');
+    n.ext = ext; }
   m.lastValid = t;
   const raw = [e[0] | ((e[3] & 0xfc) << 6), e[1] | ((e[4] & 0xfc) << 6), e[2] | ((e[5] & 0xfc) << 6)];   // yaw, roll, pitch
   const slow = [!!(e[3] & 2), !!(e[4] & 2), !!(e[3] & 1)];
@@ -1612,7 +1593,7 @@ function dualPair(side, now){
 function nunLine(){
   const n = wii.nun, f2 = v => v.toFixed(2);
   if (!wii.dev && !n.fake) return '';
-  let s = `\n右 a=${f2(wii.am)}g 最大${f2(wii.apk)} / 振り≥${wii.th}g / 校正${wii.cal.ok ? '読込済' : '既定値'}（静止で1.00前後が正常）`;
+  let s = `\n右 a=${f2(wii.am)}g 最大${f2(wii.apk)} / 振り≥${wii.th}g（静止で1.00前後が正常）`;
   s += `\nヌンチャク: ${nunOn() ? (n.fake ? '二刀流（疑似）' : '二刀流') : !sk.dual ? '二刀流OFF（メニュー）' : wii.mp.state === 'none' ? '使えません（MotionPlusなし）' : n.ext ? (wii.passOn ? '挿さっているがデータ待ち…' : '挿さっている（併用モードOFF）') : '挿さっていない'} / 併用モード${wii.passOn ? 'ON' : 'OFF'} / データ${n.n}件`;
   if (nunOn() && !n.fake) s += ` / 左 a=${f2(n.a)}g 最大${f2(n.pk)} / 振り≥${sk.nunTh}g / 1g=${n.g1.toFixed(0)} / C${n.c ? '●' : '○'} Z${n.z ? '●' : '○'}`;
   const d = wii.lastDual;
@@ -1872,11 +1853,13 @@ addEventListener('keydown', e => { if (e.key >= '1' && e.key <= '5') skLearn(+e.
 $('skHid').onchange = e => { sk.hid = e.target.checked; dbgDraw(); };
 $('skTip').onchange = e => { sk.tipFlip = e.target.checked; };
 $('skOn').onchange = e => { sk.on = e.target.checked; dbgDraw(); };
-function setLog(v){ sk.dbg = v; $('skDbg').checked = v; $('mLog').textContent = '📋 リモコンログ: ' + (v ? '表示中' : '表示しない'); $('mLog').classList.toggle('on', v); dbgDraw(); }
+function setLog(v){ sk.dbg = v; try { localStorage.setItem('rq_show_log', v ? '1' : '0'); } catch (e){}   // レイドと共通の設定（既定 OFF）
+  $('skDbg').checked = v; $('mLog').textContent = '📋 リモコンログ: ' + (v ? '表示中' : '表示しない'); $('mLog').classList.toggle('on', v); dbgDraw(); }
 $('skDbg').onchange = e => setLog(e.target.checked);
 $('mLog').onclick = () => setLog(!sk.dbg);
+setLog(sk.dbg);
 $('skDual').onchange = e => { sk.dual = e.target.checked; };
-$('skPass').onchange = e => { sk.pass = e.target.checked; if (wii.dev) wiiEnableMP(); };
+$('skPass').onchange = e => { sk.pass = e.target.checked; if (wii.dev) wiiEnableMP(sk.pass, true); };   // ジャイロのゼロ点はそのまま使う
 $('skLR').onchange = e => { sk.lr = e.target.checked; try { localStorage.setItem('cw_skLR', sk.lr ? '1' : '0'); } catch (err){} };
 try { if (localStorage.getItem('cw_skLR') === '1'){ sk.lr = true; $('skLR').checked = true; } } catch (err){}
 $('skCal').onclick = wiiRecal;
@@ -1899,7 +1882,7 @@ const STAGES = [
     lines:['リンゴが出てくる。リモコンの先を前に向けて、手首をひねらずにまっすぐ突き刺そう。', '「速く・短く」がコツ。3回決めると剣にリンゴが3個刺さる！'] },
   { id:'heavy', title:'重撃（横・縦）', goal:5, keys:['lotus', 'sonic'], gyro:true, pic:'heavy',
     hint:'矢印の向きに大きく振り抜く',
-    lines:['的の矢印の向きに大きく振り抜いて斬る。', '→ ← は横の重撃(ロータス)、↓ は縦の重撃(ソニックリープ)。', '振った角度で切り口が変わる。5個斬れば合格。'] },
+    lines:['的の矢印の向きに大きく振り抜いて斬る。', '↔ は横の重撃(ロータス・左右どちらに振ってもOK)、↓ は縦の重撃(ソニックリープ)。', '振った角度で切り口が変わる。5個斬れば合格。'] },
   { id:'cross', title:'十字切り（バーチカル）', goal:3, keys:['vertical'], gyro:true, pic:'cross',
     hint:'① ↓縦に斬る → ② すぐ横に払う',
     lines:['① 縦に振り下ろし、② 続けてすぐ横に払う。', '十字に斬れると的が4つに割れる。間があきすぎると縦からやり直し。'] },
@@ -2421,7 +2404,10 @@ function tgArrowTex(key){
   const tri = (x, ax, ay, ang, col, s) => { const P = [[ax + Math.cos(ang)*s, ay + Math.sin(ang)*s], [ax + Math.cos(ang + 2.4)*s, ay + Math.sin(ang + 2.4)*s], [ax + Math.cos(ang - 2.4)*s, ay + Math.sin(ang - 2.4)*s]];
     x.lineJoin = 'round'; for (const [c, w] of [['rgba(0,0,0,.65)', 12], [col, 0]]){ x.beginPath(); P.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.closePath(); if (w){ x.strokeStyle = c; x.lineWidth = w; x.stroke(); } else { x.fillStyle = c; x.fill(); } } };
   let t;
-  if (key === 'dir') t = canvasTex(256, 256, x => {   // 右向き（スプライトの rotation で回す）
+  if (key === 'dirH') t = canvasTex(256, 256, x => {   // 左右どちらでもよい横斬り（↔）
+    glowLine(x, [[64, 128], [192, 128]], G, 26); tri(x, 204, 128, 0, G, 46); tri(x, 52, 128, Math.PI, G, 46);
+  });
+  else if (key === 'dir') t = canvasTex(256, 256, x => {   // 右向き（スプライトの rotation で回す）
     x.setLineDash([2, 22]); glowLine(x, [[20, 128], [70, 128]], C, 10); x.setLineDash([]);
     glowLine(x, [[78, 128], [196, 128]], G, 26); tri(x, 200, 128, 0, G, 50);
   });
@@ -2452,11 +2438,11 @@ function tgArrowSet(){
   const o = TG.obj, show = o && !o.userData.done;
   if (!TG.arrow){ TG.arrow = new THREE.Sprite(new THREE.SpriteMaterial({ transparent:true, depthTest:false, depthWrite:false })); TG.arrow.renderOrder = 25; scene.add(TG.arrow); }
   TG.arrow.visible = !!show; if (!show) return;
-  const need = o.userData.need, key = need === 'W' ? 'dual' : need === 'T' ? 'thrust' : need === 'S' ? 'spin' : need === 'X' ? (TG.step1 ? 'cross1' : 'cross0') : 'dir';
+  const need = o.userData.need, key = need === 'W' ? 'dual' : need === 'T' ? 'thrust' : need === 'S' ? 'spin' : need === 'X' ? (TG.step1 ? 'cross1' : 'cross0') : need === 'H' ? 'dirH' : 'dir';
   if (TG.arrowKey !== key){ TG.arrowKey = key; TG.arrow.material.map = tgArrowTex(key); TG.arrow.material.needsUpdate = true; }
   TG.arrow.material.rotation = need === 'R' ? 0 : need === 'L' ? Math.PI : need === 'D' ? -Math.PI/2 : 0;
 }
-const NEED_JP = { R:'→ 右へ横斬り', L:'← 左へ横斬り', D:'↓ 縦に振り下ろし' };
+const NEED_JP = { H:'↔ 横斬り（左右どちらでも）', R:'→ 右へ横斬り', L:'← 左へ横斬り', D:'↓ 縦に振り下ろし' };
 
 // ---- 進行 ----
 const pick = a => a[Math.random()*a.length | 0];
@@ -2464,7 +2450,7 @@ function tgSpawn(){
   const st = prSt(); if (!(st.gyro || st.tg) || state !== 'play') return;
   let kind, need;
   if (st.id === 'vorpal'){ kind = 'apple'; need = 'T'; }
-  else if (st.id === 'heavy'){ need = pick(['R', 'L', 'D']); const L = (need === 'D' ? ['log', 'suika', 'mikan', 'gem'] : ['take', 'mikan', 'apple', 'gem', 'suika']).filter(k => k !== TG.lastKind); kind = pick(L); }
+  else if (st.id === 'heavy'){ need = pick(['H', 'H', 'D']); /* 横(H)は左右どちらで振ってもOK */ const L = (need === 'D' ? ['log', 'suika', 'mikan', 'gem'] : ['take', 'mikan', 'apple', 'gem', 'suika']).filter(k => k !== TG.lastKind); kind = pick(L); }
   else if (st.id === 'dcirc'){ need = 'W'; kind = pick(['suika', 'mikan', 'gem', 'apple', 'log'].filter(k => k !== TG.lastKind)); }
   else if (st.id === 'cross'){ need = 'X'; kind = pick(['suika', 'mikan', 'gem', 'apple'].filter(k => k !== TG.lastKind)); }
   else { need = 'S'; kind = 'take'; }
@@ -2473,7 +2459,7 @@ function tgSpawn(){
   G.position.set(P.x, K.y, TG_Z); G.scale.setScalar(.01);
   Object.assign(G.userData, { need, fam:++TG.id, born:TG.t, baseY:K.y, wob:0, fresh:true });
   scene.add(G); TG.obj = G; TG.fx.set(P.x, K.y, TG_Z); TG.step1 = false; tgArrowSet();
-  if (need === 'R' || need === 'L' || need === 'D') prSay(`${K.name}：${NEED_JP[need]}`, '#ffd35a');
+  if (need === 'R' || need === 'L' || need === 'D' || need === 'H') prSay(`${K.name}：${NEED_JP[need]}`, '#ffd35a');
 }
 function tgReset(){
   for (const g of [...TG.pieces, ...TG.skewer]) tgDisposeG(g);
@@ -2501,8 +2487,8 @@ function tgCast(name, r){
   if (!o || o.userData.done){ tgSlashPieces(r); return; }
   if (!st.keys.includes(name)){ tgFail(null); return; }
   if (st.id === 'heavy'){
-    const need = o.userData.need, ok = need === 'D' ? name === 'sonic' : name === 'lotus' && r.sx === (need === 'R' ? 1 : -1);
-    if (!ok){ tgFail(need === 'D' ? '矢印は ↓：縦に大きく振り下ろそう' : name === 'lotus' ? `向きが逆！ 矢印は ${need === 'R' ? '→' : '←'}` : `矢印は ${need === 'R' ? '→' : '←'}：横に大きく払おう`); return; }
+    const need = o.userData.need, ok = need === 'D' ? name === 'sonic' : name === 'lotus';   // 横は向きを問わない
+    if (!ok){ tgFail(need === 'D' ? '矢印は ↓：縦に大きく振り下ろそう' : '矢印は ↔：横に大きく払おう（左右どちらでもOK）'); return; }
   }
   o.userData.done = true; o.userData.fresh = false; TG.obj = null; tgArrowSet();
   TG.pieces.push(o); o.userData.hold = true;   // 以後は破片と同じ扱い（成功は1回だけ）。切断の瞬間まではその場で止める
@@ -2544,8 +2530,7 @@ function tgStroke(r){
   const st = prSt(), o = TG.obj;
   if (st.id === 'cross' && (sk.st === 1 || sk.st === 3)){ if (o && !o.userData.done){ TG.step1 = true; tgArrowSet(); } tgSlashPieces(r); return; }   // ①縦OK → ②横を待つ
   if (o && !o.userData.done){
-    if (st.id === 'heavy' && r.kind[0] === '横' && o.userData.need !== 'D' && r.sx !== (o.userData.need === 'R' ? 1 : -1)) tgFail(`向きが逆！ 矢印は ${o.userData.need === 'R' ? '→' : '←'}`);
-    else tgFail(null);
+    tgFail(null);
   }
   tgSlashPieces(r);
 }
@@ -2570,7 +2555,7 @@ function tgUpdate(dt){
       TG.arrow.position.copy(o.position).add(toCam).addScaledVector(dv, slide);
       if (need === 'S'){ TG.arrow.scale.set(1.5*pulse, .75*pulse, 1); }
       else { const s = Math.max(.9, sz*2.2)*pulse; TG.arrow.scale.set(s, s, 1); }
-      TG.arrow.material.opacity = need === 'R' || need === 'L' || need === 'D' ? .75 + .25*Math.cos((slide/.3)*Math.PI) : 1;
+      TG.arrow.material.opacity = need === 'R' || need === 'L' || need === 'D' || need === 'H' ? .75 + .25*Math.cos((slide/.3)*Math.PI) : 1;
     }
   }
   // 破片の物理（重力・床で跳ねる・しばらくしたら縮んで消える）

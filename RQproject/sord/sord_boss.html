@@ -55,7 +55,7 @@
 <body>
 <div class="gogStat" data-eye="0" style="left:25%"></div><div class="gogStat" data-eye="1" style="left:75%"></div>
 <div id="gogBar" style="position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:30;display:none;gap:8px"><button id="gogAlign" class="gb">🧭 向き合わせ</button><button id="gogPlace" class="gb">📍 ボスを置く</button><button id="gogExit" class="gb">✕ 終了</button></div>
-<div id="ui"><button id="glBtn" class="off">🕶 グラス OFF</button> <button id="aimBtn">🎯 視点操作 ON</button> <button id="ctrlBtn">🖱 マウス</button> <button id="menuBtn">☰ メニュー</button> <button id="xrBtn">🥽 ゴーグル</button>
+<div id="ui"><button id="glBtn" class="off">🕶 グラス OFF</button> <button id="aimBtn">🎯 視点操作 ON</button> <button id="ctrlBtn">🎮 Wii接続</button> <button id="menuBtn">☰ メニュー</button> <button id="xrBtn">🥽 ゴーグル</button>
   <div id="xrPanel" hidden>
     <b style="color:#ffd35a">📡 PC中継（Wiiリモコン・足の位置）</b>
     <div style="margin-top:6px">コード <input type="text" id="rlCode" inputmode="numeric" maxlength="6" placeholder="000000"> <button id="rlGo">接続</button></div>
@@ -72,7 +72,7 @@
   </div>
   <div id="calChip"></div><div id="faceBadge"></div><div id="perfStat" style="margin-top:4px;font:12px monospace;color:#9fffb0;text-shadow:0 0 4px #000"></div><div id="wiiStat" style="margin-top:4px;font-size:12px;color:#ffd35a;text-shadow:0 0 4px #000"></div></div>
 <div id="menu"><h3 style="margin:0">MENU</h3>
-  <button id="mClose">▶ 再開</button><button id="mView" style="display:none">👁 視点: 一人称</button><button id="mAim">🎯 視点操作: ON</button><button id="mCtrl">🖱 操作: マウス</button>
+  <button id="mClose">▶ 再開</button><button id="mView" style="display:none">👁 視点: 一人称</button><button id="mAim">🎯 視点操作: ON</button><button id="mCtrl">🎮 Wiiリモコン接続</button>
   <button id="jobBtn">🔁 ジョブチェンジ</button>
   <div id="jobs"><button id="jSword">⚔ 剣士</button><button id="jWiz">🪄 魔法使い</button><button id="jGun" disabled>🔫 ガンナー（準備中）</button></div>
   <label>効果音 <input type="range" id="mVol" min="0" max="1" step=".1" value=".8"></label><label>BGM <input type="range" id="mBgm" min="0" max="1" step=".05" value=".5"></label><label>Wii振り感度 <input type="range" id="mWiiTh" min="1.2" max="4" step=".1" value="2.2"><br><small style="color:#9fdcea">左ほど敏感</small></label>
@@ -1793,17 +1793,17 @@ function savedCal(){
   if (sc.d) $('d2Stat').textContent = '2台目の位置合わせもあります'; }
 $('camMenu').addEventListener('toggle', () => { if ($('camMenu').open) listCams(); });
 $('calPage').onclick = () => { if (camStream) camStream.getTracks().forEach(t => t.stop()); dualClose(); location.href = RQ.url('calibrate', { return: RQ.url('raid', { start:1 }, 'sword', 'volgram') }); };
+function wiiOn(){ try { return !!wii.dev; } catch (e){ return false; } }   // タイトル表示はWiiの準備より先に呼ばれるので
 function titleMsg(){
-  setMsg([['灰牙の獣王 ヴォルグラム', '#ffd35a', 66], ['左クリック: 斬る / 長押し: ガード　右クリック: パリィ', '#fff', 30],
+  setMsg([['灰牙の獣王 ヴォルグラム', '#ffd35a', 66], ['Wii: 振る=斬る / B+振り上げ=パリィ / A長押し=ガード', '#fff', 30],
           ['縦斬り（細い帯）は A / D で横へ回避　横薙ぎ（扇）はパリィかガード', '#ffb35a', 26],
           ['黄色に光る攻撃（跳躍斬りなど）はパリィ不可 → ガードで防ぐ', '#ffd21a', 26],
-          ['剣が赤く光っている間に右クリック → 弾き返してスタン → 大ダメージ', '#fff', 26],
-          ['Wii: 振る=斬る / B+振り上げ=パリィ / A長押し=ガード', '#ffd35a', 26],
+          ['剣が赤く光っている間に B+振り上げ → 弾き返してスタン → 大ダメージ', '#fff', 26],
           ['Wii: 縦→横=バーチカル / 突き / 縦横縦横 / 一回転 など（−:ジャイロ再調整）', '#ffd35a', 22],
           ['顔を動かして狙う　C:中心リセット　V:VR　F:視点操作ON/OFF　M:メニュー', '#7ae7ff', 24],
           (() => { const sc = savedCal(); return sc.b ? [`📐 保存したキャリブレーションを使います（${sc.d ? '2台' : '1台'}）${savedAt(sc.b)}`, '#5fe07a', 24]
                                                    : ['📐 キャリブレーション未設定 → メニュー(M) → カメラ → キャリブレーションのページ', '#ffb35a', 22]; })(),
-          ['クリック / Ⓐ でスタート（Webカメラを使います）', '#7ae7ff', 34]]);
+          [wiiOn() ? 'Ⓐ でスタート（Webカメラを使います）' : 'Wiiリモコンをつないで Ⓐ でスタート（右上の 🎮）', '#7ae7ff', 34]]);
 }
 titleMsg();
 
@@ -1875,7 +1875,7 @@ function hurtPlayer(mult = 1){
   burst(rig.localToWorld(new THREE.Vector3(0, 0, -2)), 0xff4d5e, 60, 8);   // ボスはそのまま剣を振り抜く（硬直へ）
   if (P.hp <= 0){
     P.hp = 0; state = 'over'; bgmStop(); endAt = performance.now();
-    setMsg([['GAME OVER', '#ff4d5e', 80], [`ヴォルグラムの残りHP ${Math.ceil(B.hp)}`, '#fff', 34], ['クリック / Ⓐ でリトライ', '#7ae7ff', 32]]);
+    setMsg([['GAME OVER', '#ff4d5e', 80], [`ヴォルグラムの残りHP ${Math.ceil(B.hp)}`, '#fff', 34], ['Ⓐ でリトライ', '#7ae7ff', 32]]);
   }
 }
 
@@ -1981,7 +1981,7 @@ const _bv = new THREE.Vector3(), FLASH_E = new THREE.Color(.75, .75, .75);
 function bossAnim(dt){
   B.time += dt; B.flash -= dt; B.wob = Math.max(0, B.wob - dt);
   const blink = Math.sin(B.time*40) > 0 ? 1 : .4;
-  const es = state === 'play' || B.s === 'dead' || B.s === 'enter' ? B.s : 'idle';   // 戦闘外は待機の見た目
+  const es = state === 'play' || B.s === 'dead' || B.s === 'enter' || (state === 'intro' && B.s === 'roar') ? B.s : 'idle';   // 戦闘外は待機の見た目（登場演出の咆哮だけは見せる）
   // 向き: 振り抜き中・硬直中は向きを固定（そのぶん横に避けられる）
   const track = es === 'idle' || es === 'enter' || es === 'approach' || es === 'roar' || es === 'knock' || (es === 'wind' && B.t > .3);
   if (track){ const T = bossTgt(); let d = Math.atan2(T.x - B.x, T.z - B.z) - B.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); B.yaw += d*Math.min(1, dt*6); }
@@ -2026,7 +2026,8 @@ function bossAnim(dt){
       B.shattered = true; bossG.visible = false; zoneG.visible = false;
       burst(bossCtr, 0x4d5566, 160, 11); burst(bossCtr, 0xffd35a, 120, 13); burst(bossCtr, 0x7ae7ff, 90, 9);
       ring(bossCtr, 9, 0xffd35a, .8); ring(bossCtr, 5, 0xffffff, .5); shake = .7; playThud(1);
-      if (state === 'win') setMsg([['VICTORY!', '#ffd35a', 80], ['灰牙の獣王ヴォルグラムを倒した', '#fff', 34], ['クリック / Ⓐ でもう一度', '#7ae7ff', 32]]);
+      if (state === 'win'){ setMsg([['VICTORY!', '#ffd35a', 80], ['灰牙の獣王ヴォルグラムを倒した', '#fff', 34], ['Ⓐ でもう一度', '#7ae7ff', 32]]);
+        setTimeout(() => { if (state === 'win' && window.rqVictoryJingle) rqVictoryJingle(); }, 350); }
     }
   } else {
     tgt = bpMix(BP.idle, BP.idle, 0);
@@ -2188,6 +2189,7 @@ function update(dt){
     if (P.par > 0) P.par -= dt;
     bossAI(dt);
   } else if (state === 'title'){ B.z += (HOVER - B.z)*Math.min(1, dt*2); B.s = 'enter'; }
+  else if (state === 'intro' && B.s === 'roar'){ B.t -= dt; if (B.t <= 0){ B.s = 'idle'; B.t = 99; } }   // 登場演出の咆哮（boss-intro.js から bossRoar()）
   if (!(state === 'play' && !menuOn)) P.guard = false;
   // 体キャリブレーション済みなら、プレイ中以外（タイトル等）でもアバターを実際の位置に追従させる（確認用）
   if (state !== 'play' && tp && pose.move && bcFeetOK()) P.x += (Math.max(-3.2, Math.min(3.2, bc.feetX)) - P.x)*Math.min(1, dt*8);
@@ -2268,22 +2270,21 @@ function setMouse(e){
 addEventListener('mousemove', setMouse);
 // ===== 操作切替（マウス / Wiiリモコン）=====
 const GUARD_MS = 200;   // マウス左ボタンをこの時間(ms)以上押し続けるとガード
-const ctl = { mode:'mouse' }, mdn = { on:false, t:0 };
+const ctl = { mode:'wii' }, mdn = { on:false, t:0 };
 const WVID = 0x057e, WPIDS = [0x0306, 0x0330];
 const wii = { dev:null, leds:1, a:false, b:false, aT:0, pA:false, pPlus:false, pHome:false,
               gx:0, gy:0, gz:1, gok:false, lastSw:0, lastNeg:-1e9, th:2.2, rt:0,
               mode:0x35, modeT:0, pMinus:false, passOn:false, mpOnce:false, rSwT:-1e9, dualCd:0, tip:0, poseNow:'flat',
               still:{ on:false, t0:0, t1:0, dur:0, pose:'flat', px:0, py:0, pz:0, last:null, fired:false },   // 静止（溜め・聖剣チャージ）
               zan:{ sg:0, n:0, t0:0, last:0, cd:0 },                                                            // 斬鉄剣の上下揺れ
-              nun:{ seen:-1e9, ext:false, c:false, z:false, a:1, g1:51, prev:0, swT:-1e9, pend:0, gv:null },
+              nun:{ seen:-1e9, ext:false, c:false, z:false, a:1, pk:1, g1:51, prev:0, swT:-1e9, pend:0, gv:null, fake:false, n:0 },
               hist:{ R:[], N:[] },                    // ヌンチャク
               mp:{ state:'off', ok:false, calibrated:false, zero:[8192, 8192, 8192], cal:null, calPct:0, up:null, upT:0, lastValid:0, sw:null, ring:[], to:0, wmag:0, wT:0 } };
 function wiiMsg(t){ $('wiiStat').textContent = t; }
-function setCtl(m){
-  ctl.mode = m; mdn.on = false; wii.a = wii.b = false;
-  const t = m === 'wii' ? '🎮 Wiiリモコン' : '🖱 マウス';
-  $('ctrlBtn').textContent = t; $('mCtrl').textContent = '操作: ' + t;
-  if (m === 'mouse' && !wii.dev) wiiMsg('');
+function setCtl(){   // 剣士は Wiiリモコン専用（マウスでは戦わない）
+  ctl.mode = 'wii'; wii.a = wii.b = false;
+  try { if (state === 'title') titleMsg(); } catch (e){}   // タイトルの「Wiiをつないで」を更新
+  $('ctrlBtn').textContent = wii.dev ? '🎮 Wii 接続済み' : '🎮 Wii接続'; $('mCtrl').textContent = wii.dev ? '🎮 Wii 接続済み' : '🎮 Wiiリモコン接続';
 }
 const wsend = async (id, bytes) => { if (!wii.dev) return; try { await wii.dev.sendReport(id, new Uint8Array(bytes)); } catch (e){} };
 const wLed = (r = 0) => wsend(0x11, [(wii.leds << 4) | r]);
@@ -2300,19 +2301,22 @@ async function openWii(d){
 // pass=true: ヌンチャク パススルー(0x05)。ジャイロとヌンチャクのデータが交互に届く。失敗したら通常(0x04)で再試行
 const wreg = (addr, v) => { const b = new Array(21).fill(0); b[0] = 0x04; b[1] = (addr >> 16) & 255; b[2] = (addr >> 8) & 255; b[3] = addr & 255; b[4] = 1; b[5] = v; return b; };
 const wsleep = ms => new Promise(r => setTimeout(r, ms));
-async function wiiEnableMP(pass = sk.pass){
+async function wiiEnableMP(pass = sk.pass, keepCal = false){   // keepCal=true: ヌンチャク再接続時など、ジャイロのゼロ点を捨てずに再起動
   const m = wii.mp; clearTimeout(m.to);
-  m.ok = false; m.state = 'activating'; m.calibrated = false; m.cal = null; m.up = null; m.sw = null; m.ring.length = 0; m.lastValid = 0;
+  m.ok = false; m.state = 'activating'; if (!keepCal){ m.calibrated = false; m.cal = null; } m.up = null; m.sw = null; m.ring.length = 0; m.lastValid = 0;
   wii.mode = 0x35; wii.passOn = pass; dbg('MotionPlus有効化…' + (pass ? '（ヌンチャク併用）' : ''));
   await wsend(0x12, [0x04, 0x35]);
-  if (wii.mpOnce){ await wsend(0x16, wreg(0xA400F0, 0x55)); await wsleep(120); }   // 有効化済みなら一度無効化してからモードを切り替える
+  // 併用モードは「先にヌンチャクを初期化 → MotionPlusをパススルーで有効化」の順でないとヌンチャクのデータが来ない
+  // （0xA400F0 ← 0x55 は MotionPlus が有効なら一度無効化も兼ねる）
+  if (pass || wii.mpOnce){ await wsend(0x16, wreg(0xA400F0, 0x55)); await wsleep(150); }
+  if (pass){ await wsend(0x16, wreg(0xA400FB, 0x00)); await wsleep(150); }   // 有効化済みなら一度無効化してからモードを切り替える
   await wsend(0x16, wreg(0xA600FE, pass ? 0x05 : 0x04));
   wii.mpOnce = true;
   await wsleep(150);
   await wsend(0x15, [0x00]);
   m.to = setTimeout(() => {
     if (m.ok || !wii.dev) return;
-    if (pass){ dbg('ヌンチャク併用で開始できず → 通常のMotionPlusで再試行'); wiiEnableMP(false); return; }
+    if (pass){ dbg('ヌンチャク併用で開始できず → 通常のMotionPlusで再試行'); wiiEnableMP(false, keepCal); return; }
     wii.mode = 0x31; m.state = 'none'; wsend(0x12, [0x04, 0x31]);
     wiiMsg('🎮 Wii: ジャイロなし（加速度のみ・従来操作）'); dbg('ジャイロを検出できず → 加速度のみ(従来動作)');
   }, 3000);
@@ -2325,12 +2329,9 @@ async function connectWii(){
     if (!d) return false; await openWii(d); return true;
   } catch (e){ wiiMsg('🎮 接続できません: ' + e.message); return false; }
 }
-async function toggleCtl(){
-  if (ctl.mode === 'wii'){ setCtl('mouse'); return; }
-  if (!wii.dev && !(await connectWii())) return;
-  setCtl('wii');
-}
+async function toggleCtl(){ if (!wii.dev) await connectWii(); setCtl(); }
 $('ctrlBtn').onclick = $('mCtrl').onclick = toggleCtl;
+setCtl();
 $('mWiiTh').oninput = e => wii.th = +e.target.value;
 if ('hid' in navigator){
   navigator.hid.getDevices().then(l => { const d = l.find(x => x.vendorId === WVID && WPIDS.includes(x.productId)); if (d) openWii(d).catch(() => {}); });
@@ -2346,6 +2347,8 @@ function onWii(e){
   if (A && !wii.pA) wii.aT = now;
   const pressA = A && !wii.pA;
   const pressStart = (A && !wii.pA) || (plus && !wii.pPlus), pressHome = home && !wii.pHome;
+  if (!Bb && wii.b) wii.bRel = now;   // Bを離した時刻
+  const bHold = Bb || now - (wii.bRel || -1e9) < 500;   // B押下中＋離してから0.5秒は攻撃判定なし（パリィの振りを斬りと誤認しない）
   wii.pA = A; wii.pPlus = plus; wii.pHome = home; wii.a = A; wii.b = Bb;
   if (pressHome) toggleMenu();
   if (minus && !wii.pMinus){ if (head.on){ headRecenter(); if (!wii.mp.calibrated) wiiRecal(); } else wiiRecal(); }   // ゴーグル中: −は向き合わせ（ジャイロ調整は未調整の時だけ）
@@ -2358,7 +2361,7 @@ function onWii(e){
     if (!wii.gok){ wii.gx = x; wii.gy = y; wii.gz = z; wii.gok = true; }
     else { wii.gx += (x - wii.gx)*.2; wii.gy += (y - wii.gy)*.2; wii.gz += (z - wii.gz)*.2; }
   }
-  if (id === 0x35 && d.byteLength >= 11) wiiGyro(d, x, y, z, m, ts, A || Bb);   // ジャイロ(縦横判定)。通常攻撃/パリィの加速度判定とは独立
+  if (id === 0x35 && d.byteLength >= 11) wiiGyro(d, x, y, z, m, ts, A || bHold);   // ジャイロ(縦横判定)。通常攻撃/パリィの加速度判定とは独立
   wiiPose(); stillUpd(x, y, z, m, ts);
   { const gl0 = Math.hypot(wii.gx, wii.gy, wii.gz) || 1; histPush(wii.hist.R, { t:now, m, v:(x*wii.gx + y*wii.gy + z*wii.gz)/gl0 - gl0 }); }   // 両手の動き比較用
   if (ctl.mode !== 'wii' || state !== 'play' || menuOn) return;
@@ -2371,7 +2374,7 @@ function onWii(e){
   if (now - wii.lastSw < 450) return;
   if (wii.b){   // B押しながら振り上げ → パリィ
     if (up > upTh && now - wii.lastNeg > 220){ wii.lastSw = now + 200; parry(); }
-  } else if (!wii.a && m > wii.th){   // 振り → 通常攻撃
+  } else if (!wii.a && !bHold && m > wii.th){   // 振り → 通常攻撃
     wii.lastSw = now;
     const pc = !wii.mp.ok && hidOK() ? preCharge(ts) : null;   // ジャイロなしの時: 頭上静止→振りでエクスカリバー
     if (pc && pc.pose === 'up' && pc.dur >= sk.exHold) cast('excalibur');
@@ -2384,7 +2387,7 @@ function onWii(e){
 // ジャイロ積分で「上向きベクトル」を追い、角速度を 水平軸まわり(=縦斬り成分) と 鉛直軸まわり(=横斬り成分) に分解する。
 // 握りが回っても縦/横を判定できる（センサー軸 yaw/roll/pitch は縦横に一対一対応しないため）。
 const sk = { on:true, win:1.5, sqWin:1.1, rB:.18, rA:.30, minPk:600, mult:5, dbg:(() => { try { return localStorage.getItem('rq_show_log') === '1'; } catch (e){ return false; } })(), st:0, last:null, armedAt:0, lastHead:'',
-             heavyV:650, heavyH:260, spin:360, thrustA:4.0, thrustRot:150, thrustPk:800, lastR:null,
+             heavyV:400, heavyH:260, spin:360, thrustA:4.0, thrustRot:150, thrustPk:800, lastR:null,
              hid:true, exHold:1.0, chMin:.8, preGap:.8, zanA:1.3, zanN:4, zanKill:.3, lrSign:-1, tipFlip:true, dual:true, pass:true, nunTh:1.8, dualSim:.65 };
 const GY = { SLOW:440/8192, FAST:2000/440, PRE:120, HOLD:150, MAXSW:1500, CAL_MS:1000, CAL_STD:80, UP_GAIN:.03, UP_TOL:.15 };
 // ==== MP-BEGIN ====
@@ -2427,7 +2430,11 @@ function wiiGyro(d, ax, ay, az, a, t, held){
   if (wii.passOn && !allFF && !all0 && (e[5] & 3) === 0){ nunFeed(e); return; }   // パススルー: byte5下位2bit=00 がヌンチャクのデータ
   const valid = !allFF && !all0 && (e[5] & 3) === 2;   // byte5下位2bit=10 がMotionPlusデータ
   if (!valid){ if (m.ok && t - m.lastValid > 1000){ m.ok = false; m.state = 'lost'; m.sw = null; dbg('ジャイロのデータが止まりました'); } return; }
-  m.lastValid = t; wii.nun.ext = !!(e[4] & 1);   // byte4 bit0 = 拡張(ヌンチャク)接続
+  // byte4 bit0 = 拡張(ヌンチャク)接続
+  { const n = wii.nun, ext = !!(e[4] & 1);
+    if (ext && !n.ext) dbg('ヌンチャクの接続を検出'); else if (!ext && n.ext) dbg('ヌンチャクが外れました');
+    n.ext = ext; }
+  m.lastValid = t;
   const raw = [e[0] | ((e[3] & 0xfc) << 6), e[1] | ((e[4] & 0xfc) << 6), e[2] | ((e[5] & 0xfc) << 6)];   // yaw, roll, pitch
   const slow = [!!(e[3] & 2), !!(e[4] & 2), !!(e[3] & 1)];
   if (!m.ok){
@@ -2437,8 +2444,8 @@ function wiiGyro(d, ax, ay, az, a, t, held){
   if (m.cal){ calFeed(raw, slow, t); return; }
   if (!m.calibrated) return;
   const w = raw.map((v, i) => (v - m.zero[i])*GY.SLOW*(slow[i] ? 1 : GY.FAST));
-  m.wmag = Math.hypot(w[0], w[1], w[2]); m.wT = t;
   const [wv, wh] = gyOrient(w, ax, ay, az, a, t);
+  m.wmag = Math.hypot(w[0], w[1], w[2]); m.wT = t;
   gySwing({ t, a, wv, wh, tip:wii.tip }, held);
 }
 function gyInteg(o, s){
@@ -2514,7 +2521,7 @@ const POSE_JP = { up:'上', down:'下', flat:'水平', mid:'斜め' };
 function poseOf(tip){ return tip > .7 ? 'up' : tip < -.7 ? 'down' : Math.abs(tip) < .5 ? 'flat' : 'mid'; }
 function hidOK(){ return sk.on && sk.hid && ctl.mode === 'wii' && state === 'play' && !menuOn; }
 function chLv(dur){ return dur < sk.chMin ? 0 : dur < sk.chMin + .8 ? 1 : dur < sk.chMin + 1.6 ? 2 : 3; }
-function nunOn(){ return sk.dual && performance.now() - wii.nun.seen < 1500; }
+function nunOn(){ return sk.dual && (wii.nun.fake || performance.now() - wii.nun.seen < 1500); }
 // 切っ先の向き: センサーY軸(リモコンの長手方向)と「上」の内積。ジャイロがあれば動いている最中も追従
 function wiiPose(){
   const mp = wii.mp; let u;
@@ -2556,22 +2563,23 @@ function zanDetect(x, y, z, upG, now){
 }
 // ヌンチャク（パススルー時のデータ）: SX,SY,AX<9:2>,AY<9:2>,AZ<9:3>|EXT, AZ<2:1>AY<1>AX<1> C Z 0 0（C/Zは0で押下）
 function nunFeed(e){
-  const n = wii.nun, now = performance.now(); n.seen = now;
+  const n = wii.nun, now = performance.now(); n.seen = now; n.n++;
   n.c = !(e[5] & 8); n.z = !(e[5] & 4);
   const x = e[2] - 128, y = e[3] - 128, z = (e[4] & 0xfe) - 128, mag = Math.hypot(x, y, z);
   if (Math.abs(mag - n.prev) < 2 && mag > 35 && mag < 75) n.g1 += (mag - n.g1)*.02;   // 静止時の大きさ=1g を学習
-  n.prev = mag; n.a = mag/n.g1;
+  n.prev = mag; n.a = mag/n.g1; n.pk = Math.max(n.a, n.pk*.985);
   // 重力方向（静止に近い時だけ更新）と、それに沿った動的加速度(上下成分)
   if (Math.abs(n.a - 1) < .1){ const l = mag || 1; n.gv = n.gv ? n.gv.map((g, i) => g + ([x, y, z][i]/l - g)*.1) : [x/l, y/l, z/l]; }
   const gv = n.gv || [0, 0, 1], gl = Math.hypot(gv[0], gv[1], gv[2]) || 1;
   histPush(wii.hist.N, { t:now, m:n.a, v:(x*gv[0] + y*gv[1] + z*gv[2])/gl/n.g1 - 1 });
-  if (!(sk.dual && ctl.mode === 'wii' && state === 'play' && !menuOn)) return;
+  if (!(sk.dual && state === 'play' && !menuOn)) return;
   // 左は120ms待ってから確定: その間に右も振られていれば「同じ動きか」を判定する
   if (n.a >= sk.nunTh && now - n.swT > 380 && !n.pend){
-    n.swT = now;
+    n.swT = now; n.swPk = n.a;
     n.pend = setTimeout(() => {
       n.pend = 0;
-      if (!(sk.dual && ctl.mode === 'wii' && state === 'play' && !menuOn)) return;
+      if (!(sk.dual && state === 'play' && !menuOn)) return;
+      dbg(`左(ヌンチャク)振り 最大${n.pk.toFixed(2)}g / しきい値${sk.nunTh}g`);
       if (!dualPair('L', performance.now())) attackL();
     }, 120);
   }
@@ -2680,7 +2688,7 @@ const SKD = {
   vertical:{ en:'VERTICAL', jp:'バーチカル', c:'#7ae7ff' }, vorpal:{ en:'VORPAL STRIKE', jp:'ヴォーパルストライク', c:'#b8f0ff' },
   sonic:{ en:'SONIC LEAP', jp:'ソニックリープ', c:'#ffd35a' }, lotus:{ en:'LOTUS SLASH', jp:'ロータススラッシュ', c:'#ff9ae0' },
   square:{ en:'HORIZONTAL SQUARE', jp:'ホリゾンタルスクエア', c:'#7ae7ff' }, meteor:{ en:'METEOR BREAK', jp:'メテオブレイク', c:'#ff9a20' },
-  starburst:{ en:'STARBURST STREAM', jp:'スターバーストストライク', c:'#ffd35a' },
+  starburst:{ en:'STARBURST STREAM', jp:'スターバーストストリーム', c:'#ffd35a' },
   rosario:{ en:"MOTHER'S ROSARIO", jp:'マザーズ・ロザリオ', c:'#d8b8ff' },
   excalibur:{ en:'EXCALIBUR', jp:'エクスカリバー', c:'#ffe9a0' }, zantetsu:{ en:'ZANTETSUKEN', jp:'斬鉄剣', c:'#ffffff' },
   strash:{ en:'STRASH', jp:'ストラッシュ', c:'#9ff6ff' }, dcircular:{ en:'DOUBLE CIRCULAR', jp:'ダブルサーキュラー', c:'#dff6ff' } };
@@ -2758,7 +2766,7 @@ function cast(name, r){
     { type:'spin', k0:.67, k1:1, d:.2, on:() => { skHit(2.4); skImpact(.7, .7, 12, 0xffd0a0); ring2(9, 0xffd35a); burst(at(), 0xff9a20, 110, 12); } } ];
   startAnim(seq); wiiRumble(380);
 }
-// ---- スターバーストストライク: 被ダメ0で16ヒット → READY → 次に振ると16連撃 ----
+// ---- スターバーストストリーム: 被ダメ0で16ヒット → READY → 次に振ると16連撃 ----
 const sb = { n:0, ready:false, active:false };
 let chainS = null;
 function sbDraw(){
@@ -2778,7 +2786,7 @@ function startStarburst(){
   if (state !== 'play' || B.s === 'dead') return;
   sb.ready = false; sb.active = true; sb.n = 0; sbDraw();
   P.inv = Math.max(P.inv, 2.2); P.swingCd = 2; P.swing = 0;
-  dbg('★ スターバーストストライク 16連撃！'); skBanner('starburst');
+  dbg('★ スターバーストストリーム 16連撃！'); skBanner('starburst');
   skImpact(.6, .3, 8, 0xfff2b0);
   const seq = [];
   for (let i = 0; i < 16; i++){
@@ -2871,7 +2879,7 @@ $('skLR').onchange = e => { sk.lrSign = e.target.checked ? 1 : -1; };
 $('skTip').onchange = e => { sk.tipFlip = e.target.checked; };
 $('skHid').onchange = e => { sk.hid = e.target.checked; dbgDraw(); };
 $('skDual').onchange = e => { sk.dual = e.target.checked; };
-$('skPass').onchange = e => { sk.pass = e.target.checked; if (wii.dev) wiiEnableMP(); };
+$('skPass').onchange = e => { sk.pass = e.target.checked; if (wii.dev) wiiEnableMP(sk.pass, true); };   // ジャイロのゼロ点はそのまま使う
 $('skOn').onchange = e => { sk.on = e.target.checked; dbgDraw(); };
 $('skDbg').checked = sk.dbg;
 $('skDbg').onchange = e => { sk.dbg = e.target.checked; try { localStorage.setItem('rq_show_log', sk.dbg ? '1' : '0'); } catch (er){} dbgDraw(); };   // ゴーグル中のメニュー（HOME）からも切り替えられる
@@ -3131,7 +3139,10 @@ requestAnimationFrame(loop);
 // タイトル画面(parytitle.html)から ?start=1 で来たら自動スタート
 if (/[?&]start=1/.test(location.search)) setTimeout(() => dispatchEvent(new MouseEvent('mousedown', { button:0, clientX:innerWidth/2, clientY:innerHeight/2 })), 500);
 </script>
-<script src="../common/boss-intro.js"></script>   <!-- ボス登場の演出（警報 → BOSS BATTLE の帯。その後は本来の登場）-->
+<script>window.RQ_INTRO_OPTS = { squash:false, roar(){ bossRoar(); } };   // 降ってきた後はヴォルグラム自身の咆哮モーション・咆哮音</script>
+<script src="../common/boss-intro.js"></script>   <!-- ボス登場の演出（警報 → BOSS BATTLE → 降ってくる → 咆哮 → 開始。スライムと共通）-->
+<script src="../common/sword-calib.js"></script>  <!-- 咆哮の後、剣のキャリブレーション窓 → 振って砕くと戦闘開始 -->
+<script src="../common/victory.js"></script>     <!-- 勝利のジングル -->
 <script src="../common/goggle-lens.js"></script>   <!-- ゴーグルの円の窓 -->
 <script src="../common/goggle-menu.js"></script>   <!-- ゴーグル中のメニュー（Wii の HOME）・ログ表示の設定 -->
 <script src="../common/goggle-game.js"></script>   <!-- goggle.html の中で開かれた時だけ、自動でゴーグル表示へ -->
