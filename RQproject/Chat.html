@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RQ Chat（変身ルーム）</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;color:#e8f6ff;font-family:system-ui,"Hiragino Sans",sans-serif;overflow:hidden;touch-action:manipulation}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+  #ov{pointer-events:none;z-index:2}
+  button,label.btn,select,input[type=text],input[type=tel]{background:#0d2a30;color:#7ae7ff;border:1px solid #7ae7ff88;border-radius:8px;padding:7px 10px;font:inherit;font-size:14px}
+  button,label.btn{cursor:pointer}
+  button:active,label.btn:active{background:#164650}
+  button.go{background:#7ae7ff;color:#002;font-weight:800;padding:10px 22px;font-size:16px}
+  label.btn input{display:none}
+  #panel{position:fixed;inset:0;z-index:30;background:rgba(0,10,14,.94);overflow:auto;padding:max(14px,env(safe-area-inset-top)) 16px 24px}
+  #panel h1{font-size:20px;margin:0 0 4px;letter-spacing:.06em}
+  #panel .sub{opacity:.7;font-size:13px;margin-bottom:14px}
+  #panel section{border:1px solid #7ae7ff33;border-radius:12px;padding:10px 12px;margin:10px 0;max-width:760px}
+  #panel section h2{font-size:14px;margin:0 0 8px;color:#7ae7ff}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+  .hint{font-size:12px;opacity:.7}
+  #roomCode{width:7.5em;font-size:20px;letter-spacing:.15em;text-align:center}
+  #netSt{font-size:13px}
+  .ok{color:#5ee08a}.ng{color:#ff6b7a}
+  #bar{position:fixed;left:8px;top:8px;z-index:5;display:flex;gap:6px;align-items:center}
+  #dbg{position:fixed;right:8px;bottom:8px;z-index:5;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  #info{position:fixed;left:8px;bottom:8px;z-index:5;font:11px ui-monospace,monospace;background:rgba(0,0,0,.5);padding:4px 8px;border-radius:6px;white-space:pre;display:none}
+  body.goggle #bar,body.goggle #dbg,body.goggle #info{display:none!important}
+</style>
+</head>
+<body>
+<video id="video" playsinline muted autoplay style="position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none"></video>
+<canvas id="c"></canvas>
+<canvas id="ov"></canvas>
+
+<div id="panel">
+  <h1>RQ Chat　変身ルーム</h1>
+  <div class="sub">PCで <b>setup/room_hub.html</b> を開き、表示された6桁のコードを入れて参加します。</div>
+  <section>
+    <h2>参加</h2>
+    <div class="row">
+      <input id="roomCode" type="tel" inputmode="numeric" maxlength="6" placeholder="000000">
+      <input id="name" type="text" maxlength="12" placeholder="名前" style="width:9em">
+      <span id="netSt" class="hint">未接続</span>
+    </div>
+    <div class="row">
+      <label class="btn">🧍 変身後のVRMを選ぶ<input type="file" id="vrmFile" accept=".vrm"></label>
+      <span id="vrmSt" class="hint">未選択（他の人の画面で、変身したあなたはこの姿になります）</span>
+    </div>
+  </section>
+  <section>
+    <h2>表示とカメラ</h2>
+    <div class="row">
+      <label>表示 <select id="mode"><option value="goggle">ゴーグル（左右2画面）</option><option value="normal">通常（全画面）</option></select></label>
+      <label>カメラ <select id="cam"><option value="environment">背面</option><option value="user">前面</option><option value="none">使わない（仮想プレイヤー）</option></select></label>
+      <label><input type="checkbox" id="mirror"> 鏡写し</label>
+    </div>
+    <div class="row">
+      <label>アバターの大きさ <input type="range" id="avSize" min="1" max="1.6" step="0.01" value="1.15"> <b id="avSizeV">1.15</b></label>
+      <label>カード認識の解像度 <select id="cardRes"><option value="480">480</option><option value="640" selected>640（ゴーグルの前にかざす）</option><option value="960">960</option></select></label>
+    </div>
+  </section>
+  <section>
+    <h2>テスト用</h2>
+    <div class="row">
+      <label><input type="checkbox" id="alwaysScan"> リモコンなしで、カードを常に探す</label>
+      <label><input type="checkbox" id="showCenter"> 人が映っていなくても、他の人の変身を中央に表示</label>
+      <label><input type="checkbox" id="showInfo"> 処理時間を表示</label>
+    </div>
+    <div class="hint">操作：Wiiリモコン Ⓐ＝変身を始める（カードを探す）／Ⓑ長押し＝変身解除。キーボードは Enter＝変身を始める、C＝カード成立、H＝「変身」、R＝解除。</div>
+  </section>
+  <div class="row"><button class="go" id="startBtn">▶ 開始</button><button id="closeBtn" style="display:none">閉じる</button><button id="exitGoggle" style="display:none">通常表示に戻す</button></div>
+</div>
+
+<div id="bar"><button id="menuBtn">☰</button></div>
+<div id="dbg">
+  <button id="bArm">変身を始める</button>
+  <button id="bCard">カード成立</button>
+  <button id="bHen">「変身」</button>
+  <button id="bReset">解除</button>
+</div>
+<div id="info"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common/goggle-lens.js"></script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.162.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.162.0/examples/jsm/",
+  "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.1.0/lib/three-vrm.module.min.js"
+}}
+</script>
+<script type="module">
+// =====================================================================
+// RQ Chat（変身ルーム）ゴーグル側
+//  ・自分：Wiiリモコンの Ⓐ → カードを探す → 待機音 → 「変身」→ hub へ報告（common/hensin-core.js）
+//  ・他の人：hub から届く状態を見て、映っている人にその人のVRMを重ねる。変身の知らせで上からマスク（common/avatar-overlay.js）
+//  ・通信：common/room-net.js（PeerJS。hub は setup/room_hub.html）
+//  映っている人が誰かは、今は「同じ部屋の他の人が1人だけなら、その人」と決める（2人用）。
+//  3人以上は PC のカメラで番号を振る仕組み（hub の idmap）を段階5で足す。
+// =====================================================================
+import { Stage, AvatarRig, measurePerson } from './common/avatar-overlay.js';
+import { createHensin, HENSIN_CFG, SFX, audio, tryDefaultSounds, loadSound } from './common/hensin-core.js';
+import { RoomClient, COLORS, COLOR_NAMES, STATE_JP, SITE, meStore, wiiButtons, WII } from './common/room-net.js';
+
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const MODELS = 'https://storage.googleapis.com/mediapipe-models/';
+const LATE_MASK_MS = 3000;   // 変身から この時間以内に視界に入ったら演出を見せる（それより後は変身済みの姿で出す）
+
+const $ = id => document.getElementById(id);
+const Q = new URLSearchParams(location.search);
+const video = $('video');
+const stage = new Stage({ canvas: $('c'), overlay: $('ov'), video });
+
+/* ---------- 設定の保存と復元 ---------- */
+const LS = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
+$('roomCode').value = Q.get('room') || LS.get('rqchat_code') || '';
+$('name').value = Q.get('name') || LS.get('rqchat_name') || '';
+for (const id of ['mode', 'cam', 'cardRes']) { const v = Q.get(id) || LS.get('rqchat_' + id); if (v && [...$(id).options].some(o => o.value === v)) $(id).value = v; }
+if (Q.get('virtual')) $('cam').value = 'none';
+const avs = +(LS.get('rqchat_avSize') || 0); if (avs >= 1 && avs <= 1.6) { $('avSize').value = avs; $('avSizeV').textContent = avs.toFixed(2); }
+for (const id of ['alwaysScan', 'showCenter', 'showInfo']) if (Q.get(id) === '1' || LS.get('rqchat_' + id) === '1') $(id).checked = true;
+$('mirror').checked = $('cam').value === 'user';
+$('cam').onchange = () => { $('mirror').checked = $('cam').value === 'user'; };
+$('avSize').oninput = e => { $('avSizeV').textContent = (+e.target.value).toFixed(2); LS.set('rqchat_avSize', e.target.value); };
+for (const id of ['alwaysScan', 'showCenter', 'showInfo']) $(id).onchange = e => { LS.set('rqchat_' + id, e.target.checked ? '1' : '0'); $('info').style.display = $('showInfo').checked ? 'block' : 'none'; };
+$('mirror').onchange = e => stage.mirror = e.target.checked;
+
+/* ---------- 自分の変身判定 ---------- */
+const H = createHensin({
+  video,
+  cardRes: () => +$('cardRes').value,
+  alwaysScan: () => $('alwaysScan').checked,
+  onChange: s => { rc && rc.send({ t: 'state', s: s === 'cancel' ? 'idle' : s }); },
+});
+
+/* ---------- 通信 ---------- */
+let rc = null;
+const myVrm = { buf: null, name: '' };
+function setNet(t, ok) { $('netSt').textContent = t; $('netSt').className = ok ? 'ok' : 'ng'; netMsg = ok ? '' : t; }
+let netMsg = '未接続';
+async function chooseVrm(buf, name, save) {
+  myVrm.buf = buf; myVrm.name = name;
+  $('vrmSt').textContent = `${name}（${(buf.byteLength / 1048576).toFixed(1)}MB）`;
+  if (save) meStore.put('vrm', { buf, name });
+  if (rc) await rc.setVrm(buf, name);
+}
+$('vrmFile').onchange = async e => { const f = e.target.files[0]; if (f) chooseVrm(await f.arrayBuffer(), f.name, true); };
+meStore.get('vrm').then(v => { if (v && v.buf && !myVrm.buf) chooseVrm(v.buf, v.name || '保存済みVRM', false); });
+
+let upMsg = '';
+async function connect() {
+  const code = $('roomCode').value.replace(/\D/g, ''), name = $('name').value.trim() || 'プレイヤー';
+  LS.set('rqchat_code', code); LS.set('rqchat_name', name);
+  if (rc) rc.close();
+  rc = new RoomClient({ code, name, client: $('cam').value === 'none' ? 'virtual' : 'goggle' });
+  if (myVrm.buf) await rc.setVrm(myVrm.buf, myVrm.name);
+  rc.on('status', s => setNet(s.msg, s.ok));
+  rc.on('upload', u => { upMsg = u.error ? 'VRMの送信に失敗: ' + u.error : u.progress < 1 ? `VRMを送信中 ${Math.round(u.progress * 100)}%` : ''; });
+  rc.on('room', onRoom);
+  rc.on('henshin', m => { const r = rigs.get(m.id); if (r) { r.rig.startMask(); r.masked = true; } SFX.other(); });
+  rc.on('reset', () => H.reset());
+  rc.on('in', onWii);
+  rc.on('wii', m => { wiiOn = !!m.on; });
+  rc.connect();
+}
+
+/* ---------- 他の人のアバター ---------- */
+const rigs = new Map();   // 番号 → { rig, hash, loading, err, masked, seenAt }
+let players = [];
+function onRoom(m) {
+  players = m.players || [];
+  const others = players.filter(p => p.id !== rc.id);
+  for (const p of others) {
+    let r = rigs.get(p.id);
+    if (!r) { r = { rig: new AvatarRig(stage, { color: COLORS[p.id], sweepS: HENSIN_CFG.HENSHIN_S }), hash: null, loading: false, err: '', masked: false, progress: 0 }; rigs.set(p.id, r); }
+    r.p = p;
+    const v = p.vrm;
+    if (v && v.have && v.hash !== r.hash && !r.loading && !(r.errAt && performance.now() - r.errAt < 3000)) {
+      r.loading = true; r.err = ''; r.errAt = 0;
+      rc.getVrm(v.hash, pr => r.progress = pr)
+        .then(buf => r.rig.load(buf)).then(() => { r.hash = v.hash; })
+        .catch(e => { r.err = e.message; r.errAt = performance.now(); })
+        .finally(() => { r.loading = false; });
+    }
+    const on = p.state === 'henshin' || p.state === 'done';
+    if (!on) r.masked = false;
+    else if (!r.masked && p.age != null && p.age < LATE_MASK_MS) { r.rig.startMask(); r.masked = true; }   // 知らせより先に状態が届いた・途中参加
+    else if (!r.masked) r.masked = true;   // 変身からだいぶ経っている → 演出なしで変身済みの姿
+  }
+  for (const id of [...rigs.keys()]) if (!others.some(p => p.id === id)) { rigs.get(id).rig.dispose(); rigs.delete(id); }
+}
+// VRM の取り寄せに失敗した人がいたら、3秒おきにやり直す
+setInterval(() => { if (rc && rc.ready && [...rigs.values()].some(r => r.errAt)) onRoom({ players }); }, 3000);
+
+/* ---------- Wiiリモコン（hub が中継）・キーボード ---------- */
+let wiiOn = false, wiiPrev = 0, bDownAt = 0;
+function onWii(m) {
+  const b = wiiButtons(m); if (b === null) return;
+  const down = b & ~wiiPrev; wiiPrev = b;
+  if (down & WII.A) H.arm();
+  if (down & WII.B) bDownAt = performance.now();
+  if (!(b & WII.B)) bDownAt = 0;
+}
+function wiiStep() { if (bDownAt && performance.now() - bDownAt > 1000) { bDownAt = 0; if (H.state !== 'idle') { H.reset(); SFX.cancel(); } } }
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  audio();
+  const k = e.key.toLowerCase();
+  if (k === 'enter' || k === ' ') { H.arm(); e.preventDefault(); }
+  else if (k === 'c') H.debugCard(); else if (k === 'h') H.debugHenshin(); else if (k === 'r') H.reset();
+});
+$('bArm').onclick = () => H.arm(); $('bCard').onclick = () => H.debugCard(); $('bHen').onclick = () => H.debugHenshin(); $('bReset').onclick = () => H.reset();
+
+/* ---------- 全身認識（MediaPipe Pose lite） ---------- */
+let pose = null, poseRes = null, lastVT = -1, poseMs = 0, poseErr = '';
+async function initPose() {
+  try {
+    const mp = await import(MP + '/vision_bundle.mjs');
+    const fs = await mp.FilesetResolver.forVisionTasks(MP + '/wasm');
+    const o = d => ({ baseOptions: { modelAssetPath: MODELS + 'pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task', delegate: d }, runningMode: 'VIDEO', numPoses: 2 });
+    try { pose = await mp.PoseLandmarker.createFromOptions(fs, o('GPU')); } catch (e) { pose = await mp.PoseLandmarker.createFromOptions(fs, o('CPU')); }
+  } catch (e) { console.warn(e); poseErr = '全身認識を読み込めません'; }
+}
+
+/* ---------- 開始 ---------- */
+let stream = null, started = false, yaw = null;
+async function start() {
+  audio(); tryDefaultSounds('sounds/');
+  for (const id of ['mode', 'cam', 'cardRes']) LS.set('rqchat_' + id, $(id).value);
+  stage.mode = $('mode').value; stage.mirror = $('mirror').checked;
+  document.body.classList.toggle('goggle', stage.mode === 'goggle');
+  $('panel').style.display = 'none';
+  $('info').style.display = $('showInfo').checked ? 'block' : 'none';
+  if (stage.mode === 'goggle') {
+    try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch (e) {}
+    try { await screen.orientation.lock('landscape'); } catch (e) {}
+  }
+  try { navigator.wakeLock?.request('screen'); } catch (e) {}
+  // 向き（段階5の照合用に hub へ送る）
+  try { if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission(); } catch (e) {}
+  addEventListener('deviceorientation', e => { if (e.alpha != null) yaw = e.alpha; });
+  if ($('cam').value !== 'none') {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: $('cam').value, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      video.srcObject = stream; await video.play().catch(() => {});
+    } catch (e) { netMsg = 'カメラを開けません: ' + (e.message || e.name); }
+    if (!pose) initPose();
+  }
+  if (!rc || rc.code !== $('roomCode').value.replace(/\D/g, '')) connect();
+  started = true;
+  $('closeBtn').style.display = ''; $('startBtn').textContent = '▶ 再開';
+  $('exitGoggle').style.display = stage.mode === 'goggle' ? '' : 'none';
+}
+$('startBtn').onclick = start;
+$('closeBtn').onclick = () => { $('panel').style.display = 'none'; };
+$('menuBtn').onclick = () => { $('panel').style.display = 'block'; };
+$('exitGoggle').onclick = () => { stage.mode = 'normal'; $('mode').value = 'normal'; document.body.classList.remove('goggle'); try { document.exitFullscreen(); } catch (e) {} $('panel').style.display = 'none'; $('exitGoggle').style.display = 'none'; };
+// ゴーグル表示中は画面をタップするとメニューを出す（ゴーグルから出したとき用）
+$('c').addEventListener('click', () => { if (started && stage.mode === 'goggle') $('panel').style.display = 'block'; });
+if (Q.get('auto') === '1') addEventListener('load', () => setTimeout(start, 50));
+
+/* ---------- 画面表示（片目ごとに呼ばれる） ---------- */
+const STATE_COL = { idle: '#e8f6ff', scan: '#ffd35a', standby: '#7ae7ff', listen: '#7ae7ff', henshin: '#7ae7ff', done: '#5ee08a', cancel: '#ff6b7a' };
+let maxTextW = 1e9;   // ゴーグル表示では文字をレンズの円の幅に収める
+function text(g, t, x, y, size, col, align = 'center') {
+  g.font = `900 ${size}px system-ui, "Hiragino Sans", sans-serif`;
+  const tw = g.measureText(t).width; if (tw > maxTextW) { size *= maxTextW / tw; g.font = `900 ${size}px system-ui, "Hiragino Sans", sans-serif`; }
+  g.textAlign = align; g.textBaseline = 'middle';
+  g.lineWidth = Math.max(3, size / 6); g.strokeStyle = 'rgba(0,0,0,.75)'; g.strokeText(t, x, y); g.fillStyle = col; g.fillText(t, x, y);
+}
+function draw2D(g, w, h) {
+  const gog = stage.mode === 'goggle' && typeof rqLensRect === 'function';
+  const k = gog ? (window.RQ_LENS_K || 0.72) : 1, cx = w / 2, big = Math.min(36, w * 0.07) * k, small = Math.max(11, Math.min(16, w * 0.032)) * k;
+  // 文字を置ける範囲：通常表示は画面いっぱい、ゴーグル表示はレンズの円の内側
+  const lensR = gog ? rqLensRect()[0].r : 0;
+  const topY = gog ? h / 2 - lensR * 0.55 : h * 0.2, bottomY = gog ? h / 2 + lensR * 0.8 : h - 14;
+  maxTextW = gog ? lensR * 1.45 : w * 0.95;
+  // 他の人の変身演出（走査線）
+  for (const r of rigs.values()) r.rig.draw2D(g);
+  // 自分の状態
+  const s = H.state;
+  let main = '', sub = '';
+  if (s === 'scan') { const p = H.cardProgress(); main = p > 0 ? `カード認識中 ${Math.round(p * 100)}%` : 'カードをかざして'; sub = `残り ${H.scanLeft().toFixed(1)} 秒`; }
+  else if (s === 'standby') { main = '変身待機中'; sub = `${H.round} / ${HENSIN_CFG.ROUNDS}`; }
+  else if (s === 'listen') { main = '「変身」と言って'; sub = `残り ${H.listenLeft().toFixed(1)} 秒  ${H.heard || ''}`; }
+  else if (s === 'henshin') main = '変身中';
+  else if (s === 'done') main = '';
+  else if (s === 'cancel') main = H.msg || 'キャンセル';
+  if (main) text(g, main, cx, topY, big, STATE_COL[s]);
+  if (sub) text(g, sub, cx, topY + big * 1.1, small, '#e8f6ff');
+  // カード枠と認識の進み具合（自分のカメラに映ったカード）
+  if (s === 'scan' && H.cardVisible()) {
+    const pts = H.card.corners.map(c => { const q = stage.toView(c[0], c[1]); return [q.x, q.y]; });
+    g.strokeStyle = '#ffd35a'; g.lineWidth = 3; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.closePath(); g.stroke();
+    const p = H.cardProgress();
+    if (p > 0) {
+      const mx = pts.reduce((a, q) => a + q[0], 0) / 4, my = pts.reduce((a, q) => a + q[1], 0) / 4, rr = Math.max(...pts.map(q => Math.hypot(q[0] - mx, q[1] - my))) + 12;
+      g.strokeStyle = '#7ae7ff'; g.lineWidth = 6; g.beginPath(); g.arc(mx, my, rr, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 2); g.stroke();
+    }
+  }
+  // 下の行：自分の状態（変身済み）・接続・参加者
+  const lines = [];
+  if (netMsg) lines.push([netMsg, '#ff6b7a']);
+  if (upMsg) lines.push([upMsg, '#ffd35a']);
+  if (poseErr) lines.push([poseErr, '#ff6b7a']);
+  if (H.card.err) lines.push([H.card.err, '#ff6b7a']);
+  const me = rc && rc.id ? `${rc.id} ${COLOR_NAMES[rc.id]}・${rc.name}` : '';
+  if (me) lines.push([`自分: ${me}　${s === 'done' ? '変身済み（Ⓑ長押しで解除）' : STATE_JP[s] || ''}${wiiOn ? '　🎮' : ''}`, rc && rc.id ? COLORS[rc.id] : '#e8f6ff']);
+  for (const p of players) if (!rc || p.id !== rc.id) {
+    const r = rigs.get(p.id);
+    const vs = !p.vrm ? '（VRM未設定）' : r && r.loading ? `（VRM受信中 ${Math.round((r.progress || 0) * 100)}%）` : r && r.err ? '（VRM: ' + r.err + '）' : '';
+    lines.push([`${p.id} ${p.name}　${p.online ? STATE_JP[p.state] || p.state : '切断中'}${vs}`, COLORS[p.id]]);
+  }
+  if (ambiguous) lines.push(['3人以上：映った人が誰か決められません（PCカメラでの番号付けは段階5）', '#ffd35a']);
+  let y = bottomY - (lines.length - 1) * small * 1.35;
+  for (const [t, c] of lines) { text(g, t, cx, y, small, c); y += small * 1.35; }
+}
+
+/* ---------- メインループ ---------- */
+let last = performance.now(), ambiguous = false, viewT = 0, fpsN = 0, fpsT = 0, fps = 0;
+function loop() {
+  requestAnimationFrame(loop);
+  const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
+  const fs = Math.min(dt * 60, 4);
+  stage.updateView();
+  H.update(); wiiStep();
+  // 全身認識
+  if (pose && stage.hasVideo() && video.currentTime !== lastVT) {
+    lastVT = video.currentTime;
+    const t0 = performance.now();
+    try { poseRes = pose.detectForVideo(video, t0); } catch (e) { poseRes = null; }
+    poseMs = performance.now() - t0;
+  }
+  // 映っている人（大きい順）
+  const people = [];
+  if (poseRes && poseRes.landmarks) poseRes.landmarks.forEach((L2, i) => {
+    const LW = poseRes.worldLandmarks && poseRes.worldLandmarks[i];
+    const m = measurePerson(stage, L2, LW, { L: 1.15, SW: 0.3, T: 0.45 });
+    if (m) people.push({ L2, LW, m });
+  });
+  people.sort((a, b) => b.m.S - a.m.S);
+  // 映っている人が誰か：同じ部屋の他の人が1人なら、いちばん大きく映っている人をその人とする
+  const others = rc ? players.filter(p => p.id !== rc.id && p.site === SITE) : [];
+  ambiguous = others.length > 1 && people.length > 0;
+  const assign = new Map();
+  if (others.length === 1 && people.length) assign.set(others[0].id, people[0]);
+  // 他の人のアバター
+  for (const [id, r] of rigs) {
+    const p = r.p, on = p && (p.state === 'henshin' || p.state === 'done') && p.online !== false;
+    const who = assign.get(id);
+    let tgt = null;
+    if (who) tgt = measurePerson(stage, who.L2, who.LW, r.rig.AV);
+    else if ($('showCenter').checked) tgt = { sx: stage.vw / 2, sy: stage.vh * 0.5, S: stage.vh * 0.42 };
+    if (r.rig.vrm) {
+      r.rig.applyPose(who ? who.LW : null, stage.mirror, fs);
+      r.rig.place(dt, on ? tgt : null, +$('avSize').value);
+    }
+    r.rig.update(dt, on);
+  }
+  // 段階5の照合用：自分の向きと、映っている人の横位置・大きさ（5回/秒）
+  if (rc && rc.ready && now - viewT > 200) { viewT = now; rc.send({ t: 'view', yaw, people: people.map(p => ({ x: +p.m.x.toFixed(3), h: +(p.m.S / stage.vh).toFixed(3) })) }); }
+  stage.render(draw2D);
+  fpsN++; if (now - fpsT > 1000) { fps = fpsN * 1000 / (now - fpsT); fpsN = 0; fpsT = now; }
+  if ($('showInfo').checked) $('info').textContent = `${fps.toFixed(0)}fps  ポーズ ${pose ? poseMs.toFixed(0) + 'ms' : '—'}  人 ${people.length}\nカード ${H.card.ready ? H.card.ms.toFixed(0) + 'ms ' + H.card.rate + '回/秒' : '準備中'}  状態 ${H.state}`;
+}
+loop();
+
+// テスト・確認用
+window.CHAT = { H, get rc() { return rc; }, rigs, get players() { return players; }, stage, start };
+</script>
+</body>
+</html>
