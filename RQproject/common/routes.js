@@ -26,6 +26,9 @@
     hub:       'setup/hub.html',                // 剣・ガンナー共通の中継（PCで開く）
     calibrate: 'setup/calibrate.html',          // カメラ2台の位置合わせ（PCで開く）
     goggle:    'goggle.html',                   // ゴーグルモードの入口（スマホで開く）
+    // 変身ルーム（Chat）
+    chat:      'Chat.html',                     // 変身ルーム：ゴーグル側（スマホで開く）
+    roomHub:   'setup/room_hub.html',           // 変身ルーム：PC側のhub
   };
 
   // ---------------- ジョブごとの行き先 ----------------
