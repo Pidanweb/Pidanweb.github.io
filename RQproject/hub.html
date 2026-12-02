@@ -71,6 +71,42 @@
       <label><input type="checkbox" id="pcLogSample" checked> 1秒ごとの値も記録</label>
       <button id="pcLogCopy">📋 コピー</button> <button id="pcLogClear">消去</button></div>
     <div id="pcLog" style="margin-top:4px;font:11px/1.45 monospace;color:#9fdcea;background:#000;border:1px solid #7ae7ff55;border-radius:8px;padding:6px 8px;height:180px;overflow:auto;white-space:pre-wrap"></div>
+
+    <div style="margin-top:14px;border-top:1px dashed #7ae7ff44;padding-top:10px">
+      <b style="color:#ffd35a">🎯 技の測定（技ごとに記録 → CSVで保存。Excelでそのまま開けます）</b>
+      <div class="row" style="margin-top:6px;align-items:center">
+        <label>技 <select id="recLabel">
+          <option value="通常振り">通常振り（攻撃）</option>
+          <option value="パリィ_振り上げ">パリィ（振り上げ）</option>
+          <option value="縦斬り">縦斬り</option>
+          <option value="横斬り_左から右">横斬り（左→右）</option>
+          <option value="横斬り_右から左">横斬り（右→左）</option>
+          <option value="縦重">強い縦斬り（縦重）</option>
+          <option value="横重">強い横斬り（横重）</option>
+          <option value="突き">突き</option>
+          <option value="回転">水平に一回転</option>
+          <option value="頭上静止から振り下ろし">頭上で静止→振り下ろし</option>
+          <option value="切っ先下で小刻み">切っ先を下に小刻み（斬鉄剣）</option>
+          <option value="ガード_構え">ガードの構え（静止）</option>
+          <option value="構え直し">構え直し・小さな動き（誤検出チェック用）</option>
+          <option value="__custom">自由入力 →</option>
+        </select></label>
+        <input id="recCustom" placeholder="技名" style="width:9em;display:none;background:#0d2a30;color:#7ae7ff;border:1px solid #7ae7ff88;border-radius:8px;padding:7px">
+        <label>回数 <select id="recN"><option>5</option><option selected>10</option><option>20</option></select></label>
+        <label>区切り方 <select id="recMode"><option value="auto" selected>自動（振りを検出）</option><option value="btn">スマホのAを押している間</option></select></label>
+        <label>前の余白 <select id="recPre"><option value="500">0.5秒</option><option value="1000" selected>1秒</option><option value="2000">2秒（静止→振りの技）</option></select></label>
+      </div>
+      <div class="row" style="margin-top:6px;align-items:center">
+        <button id="recStart">⏺ 記録開始</button>
+        <button id="recUndo">↩ 最後の1回を取り消し</button>
+        <button id="recSave">💾 CSVで保存</button>
+        <button id="recClear">🗑 全部消す</button>
+        <span class="st" id="recSt" style="display:inline">待機中</span>
+      </div>
+      <small>自動：|加速度(重力抜)| が <input id="recThA" type="number" value="12" step="1" style="width:4em"> m/s² 以上、または |角速度| が <input id="recThG" type="number" value="300" step="50" style="width:5em"> deg/s 以上で開始し、収まって0.25秒で区切ります。1回取れるごとにスマホが短く振動し、規定回数で長く振動して止まります。<br>
+      記録はこのPCのブラウザにも保存されるので、ページを再読み込みしても消えません。</small>
+      <div id="recTable" style="margin-top:6px;font:12px/1.6 monospace;color:#bfe6ff"></div>
+    </div>
   </section>
 
   <section>
@@ -274,6 +310,7 @@ function pcData(m){
     if (pc.lastSeq >= 0 && m.n > pc.lastSeq + 1) pc.lost += m.n - pc.lastSeq - 1;
     pc.lastSeq = m.n; pc.last = m; pc.lastT = performance.now();
     pc.hist.push(m); if (pc.hist.length > PC_HIST) pc.hist.shift();
+    recFeed(m);
     // 動作確認用の簡単な検出（ログに出すだけ）：振り（重力抜きの加速度が大きい）・素早いひねり（角速度が大きい）
     const la = pcMag(m.la), gy = pcMag(m.g), now = performance.now();
     if (now - pc.lastEvt > 400){
@@ -281,6 +318,7 @@ function pcData(m){
       else if (gy > 400){ pc.lastEvt = now; pcLog(`🌀 ひねりを検出  |角速度| ${gy.toFixed(0)} deg/s`, '#ffd35a'); $('pcEvt').textContent = '🌀 ひねり'; }
     }
   } else if (m.t === 'pbtn'){
+    recBtn(m);
     pcLog(`ボタン ${m.k.toUpperCase()} ${m.v ? '押した' : '離した'}`, m.v ? '#5fe07a' : '#9fdcea');
     const e = $(m.k === 'a' ? 'pcBtnA' : 'pcBtnB'); e.style.background = m.v ? '#5fe07a' : ''; e.style.color = m.v ? '#062' : '';
   } else if (m.t === 'prate'){ pc.sens = m; }
@@ -290,6 +328,85 @@ function pcData(m){
     pcLog('UA: ' + m.ua);
   } else if (m.t === 'pong'){ pc.rtt = performance.now() - m.ts; }
 }
+// ================= 🎯 技の測定（スマホのセンサー値を技ごとに切り出して保存 → CSV）=================
+// 1回分 = 振りの前の余白（recPre）＋振っている間＋後ろ0.4秒。時刻はスマホ側の ts（通信の揺れの影響を受けない）
+const REC_KEY = 'rq_phone_rec_v1', REC_POST = 400, REC_QUIET = 250, REC_MAX = 4000, REC_CD = 600;
+const rec = { on:false, takes:[], ring:[], cur:null, cd:0, label:'', target:10 };
+try { rec.takes = JSON.parse(localStorage.getItem(REC_KEY) || '[]'); } catch (e){ rec.takes = []; }
+function recSaveLocal(){ try { localStorage.setItem(REC_KEY, JSON.stringify(rec.takes)); } catch (e){ pcLog('⚠ ブラウザへの保存に失敗（容量オーバー？）。早めにCSVで保存してください', '#ff4d5e'); } }
+function recLabelNow(){ const v = $('recLabel').value; return v === '__custom' ? ($('recCustom').value.trim() || '自由入力') : v; }
+const recCount = lb => rec.takes.filter(t => t.label === lb).length;
+function recBeep(f, ms){ try { const a = recBeep.ac || (recBeep.ac = new AudioContext()), o = a.createOscillator(), g = a.createGain(); o.frequency.value = f; g.gain.value = .08; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + ms/1000); } catch (e){} }
+function recSample(m){ return { ts:m.ts, n:m.n, iv:m.iv, a:m.a, la:m.la, g:m.g, o:m.o }; }
+function recHigh(m){ return pcMag(m.la) >= +$('recThA').value || pcMag(m.g) >= +$('recThG').value; }
+function recBegin(ts){
+  const pre = +$('recPre').value;
+  rec.cur = { t0:ts, lastHigh:ts, end:null, s:rec.ring.filter(x => x.ts >= ts - pre) };
+  $('recSt').textContent = '● 記録中…';
+}
+function recFinish(){
+  const c = rec.cur; rec.cur = null; rec.cd = performance.now() + REC_CD;
+  const lb = rec.label, no = recCount(lb) + 1;
+  rec.takes.push({ label:lb, trial:no, at:new Date().toISOString(), t0:c.t0, t1:c.lastHigh, s:c.s });
+  recSaveLocal(); recTable();
+  const pk = Math.max(...c.s.map(x => pcMag(x.g))), pa = Math.max(...c.s.map(x => pcMag(x.la)));
+  pcLog(`🎯 ${lb} ${no}回目  ${c.s.length}サンプル  ${(c.lastHigh - c.t0).toFixed(0)}ms  最大角速度 ${pk.toFixed(0)}deg/s  最大加速度 ${pa.toFixed(1)}m/s²`, '#ffd35a');
+  if (no >= rec.target){ recStop(); pcSend({ t:'vib', ms:400 }); recBeep(1320, 300); $('recSt').textContent = `✅ ${lb} を ${no} 回記録しました`; }
+  else { pcSend({ t:'vib', ms:60 }); recBeep(880, 80); $('recSt').textContent = `● ${lb}  ${no} / ${rec.target}  （次をどうぞ）`; }
+}
+function recFeed(m){
+  const s = recSample(m);
+  rec.ring.push(s); while (rec.ring.length && s.ts - rec.ring[0].ts > 2500) rec.ring.shift();
+  if (!rec.on) return;
+  const c = rec.cur;
+  if (c){
+    c.s.push(s);
+    if ($('recMode').value === 'auto'){
+      if (recHigh(m)) c.lastHigh = s.ts;
+      if (s.ts - c.lastHigh >= REC_QUIET + REC_POST || s.ts - c.t0 > REC_MAX) recFinish();
+    } else if (c.end != null && s.ts >= c.end + REC_POST) recFinish();
+    return;
+  }
+  if ($('recMode').value === 'auto' && performance.now() > rec.cd && recHigh(m)) recBegin(s.ts);
+}
+function recBtn(m){
+  if (!rec.on || $('recMode').value !== 'btn' || m.k !== 'a') return;
+  const ts = pc.last ? pc.last.ts : 0;
+  if (m.v && !rec.cur) recBegin(ts);
+  else if (!m.v && rec.cur){ rec.cur.end = ts; rec.cur.lastHigh = ts; }
+}
+function recStop(){ rec.on = false; rec.cur = null; $('recStart').textContent = '⏺ 記録開始'; }
+$('recLabel').onchange = () => { $('recCustom').style.display = $('recLabel').value === '__custom' ? '' : 'none'; };
+$('recStart').onclick = () => {
+  if (rec.on){ recStop(); $('recSt').textContent = '停止しました'; return; }
+  if (!pc.conn){ $('recSt').textContent = '⚠ スマホコントローラーが未接続です'; return; }
+  rec.label = recLabelNow(); rec.target = recCount(rec.label) + +$('recN').value; rec.on = true; rec.cd = 0;
+  $('recStart').textContent = '⏹ 停止';
+  $('recSt').textContent = `● ${rec.label}  ${recCount(rec.label)} / ${rec.target}  ` + ($('recMode').value === 'auto' ? '（振ってください）' : '（スマホのAを押しながら技を）');
+  recBeep(660, 60);
+};
+$('recUndo').onclick = () => { const t = rec.takes.pop(); if (t){ recSaveLocal(); recTable(); pcLog(`↩ 取り消し: ${t.label} ${t.trial}回目`); if (rec.on) rec.target = Math.max(rec.target, 0); } };
+$('recClear').onclick = () => { if (!rec.takes.length) return; if (!confirm('記録を全部消しますか？（CSVで保存していない分は戻せません）')) return; rec.takes = []; recSaveLocal(); recTable(); };
+function recTable(){
+  const m = new Map(); rec.takes.forEach(t => m.set(t.label, (m.get(t.label) || 0) + 1));
+  $('recTable').textContent = m.size ? '記録済み: ' + [...m].map(([k, v]) => `${k} ×${v}`).join(' ／ ') + `　（計 ${rec.takes.length} 回）` : '記録済み: まだありません';
+}
+$('recSave').onclick = () => {
+  if (!rec.takes.length){ $('recSt').textContent = '記録がありません'; return; }
+  const H = ['label','trial','recorded_at','sample','t_ms','in_motion','seq','interval_ms','acc_x','acc_y','acc_z','lacc_x','lacc_y','lacc_z','rot_alpha_z','rot_beta_x','rot_gamma_y','ori_alpha','ori_beta','ori_gamma','acc_mag','lacc_mag','rot_mag'];
+  const v = (a, i) => a && a[i] != null ? a[i] : '', f = x => typeof x === 'number' ? (Math.round(x*1000)/1000) : x;
+  const rows = [H.join(',')];
+  rec.takes.forEach(t => t.s.forEach((s, i) => rows.push([
+    t.label, t.trial, t.at, i, f(s.ts - t.t0), (s.ts >= t.t0 && s.ts <= t.t1) ? 1 : 0, s.n, s.iv,
+    v(s.a,0), v(s.a,1), v(s.a,2), v(s.la,0), v(s.la,1), v(s.la,2), v(s.g,0), v(s.g,1), v(s.g,2), v(s.o,0), v(s.o,1), v(s.o,2),
+    f(pcMag(s.a)), f(pcMag(s.la)), f(pcMag(s.g))
+  ].map(f).join(','))));
+  const d = new Date(), stamp = `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}_${String(d.getHours()).padStart(2,'0')}${String(d.getMinutes()).padStart(2,'0')}`;
+  const blob = new Blob(['﻿' + rows.join('\r\n')], { type:'text/csv' }), a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = `rq_phone_skills_${stamp}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  pcLog(`💾 CSVを保存しました（${rec.takes.length}回・${rows.length - 1}行）`, '#5fe07a');
+};
+recTable();
 $('pcVib').onclick = () => { pcSend({ t:'vib', ms:80 }); pcLog('振動を送信'); };
 $('pcLogClear').onclick = () => { $('pcLog').textContent = ''; };
 $('pcLogCopy').onclick = () => {
