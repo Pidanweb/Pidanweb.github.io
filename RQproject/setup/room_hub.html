@@ -37,10 +37,10 @@
   <section style="grid-column:1/-1">
     <h2>プレイヤー（最大4人）</h2>
     <table>
-      <thead><tr><th>番号</th><th>名前</th><th>接続</th><th>状態</th><th>変身後のVRM</th><th>視界（段階5用）</th><th>操作</th></tr></thead>
+      <thead><tr><th>番号</th><th>名前</th><th>接続</th><th>経路</th><th>状態</th><th>変身後のVRM</th><th>視界（段階5用）</th><th>操作</th></tr></thead>
       <tbody id="players"></tbody>
     </table>
-    <div class="hint">切断しても番号と状態は30分残り、同じ端末がつなぎ直すと引き継ぎます。「Ⓐを送る」はWiiリモコンなしでⒶを押したことにします（1人テスト用）。</div>
+    <div class="hint">切断しても番号と状態は30分残り、同じ端末がつなぎ直すと引き継ぎます。「Ⓐを送る」はWiiリモコンなしでⒶを押したことにします（1人テスト用）。<br>経路が「中継（遅い）」のときは、PCとスマホが直接つながっていません。同じWi-Fiにつなぐ（スマホのモバイル通信を切る）と「直接」になり、VRMがすぐ届きます。</div>
   </section>
   <section>
     <h2>Wiiリモコン</h2>
@@ -71,7 +71,7 @@
 //  ・Wiiリモコンを複数つなぎ、リモコンごとに選んだプレイヤーへ入力を中継する
 //  通信の約束事は common/room-net.js と設計図「通信の約束事」
 // =====================================================================
-import { PROTO, MAX_PLAYERS, COLORS, COLOR_NAMES, STATE_JP, SITE, KEEP_OFFLINE_MS, peerName, peerOptions, sendChunks, ChunkCollector, vrmCache } from '../common/room-net.js';
+import { PROTO, MAX_PLAYERS, COLORS, COLOR_NAMES, STATE_JP, SITE, KEEP_OFFLINE_MS, peerName, peerOptions, sendChunks, ChunkCollector, vrmCache, routeOf } from '../common/room-net.js';
 
 const $ = id => document.getElementById(id);
 const st = (id, t, cls) => { const e = $(id); e.textContent = t; e.className = 'st ' + (cls || ''); };
@@ -121,11 +121,48 @@ function startPeer(force) {
     st('peerSt', 'エラー: ' + (e.type || e.message), 'ng'); log('PeerJSエラー: ' + (e.type || e.message), '#ff6b7a');
   });
   peer.on('disconnected', () => { st('peerSt', '再接続中…', 'ng'); setTimeout(() => { try { peer.reconnect(); } catch (e) {} }, 1000); });
-  peer.on('connection', c => { c.on('data', m => onData(c, m)); c.on('close', () => onClose(c)); c.on('error', e => log('通信エラー ' + (e.type || e.message), '#ff6b7a')); });
+  peer.on('connection', c => {
+    if (c.metadata && c.metadata.role === 'file') {   // VRM などのファイル専用の通信路
+      c.on('data', m => onFileData(c, m)); c.on('close', () => { const p = byToken(c.metadata.token); if (p && p.fconn === c) p.fconn = null; }); c.on('error', () => {});
+      return;
+    }
+    c.on('data', m => onData(c, m)); c.on('close', () => onClose(c)); c.on('error', e => log('通信エラー ' + (e.type || e.message), '#ff6b7a'));
+  });
 }
 $('newCode').onclick = () => { if (Object.values(slots).some(p => p.online) && !confirm('参加中のゴーグルは切断されます。コードを変えますか？')) return; startPeer(true); };
 
 function slotOf(c) { return Object.values(slots).find(p => p.conn === c); }
+const byToken = t => Object.values(slots).find(p => t && p.token === t);
+// ファイル専用の通信路：VRM の受け取り（受け取った割合を本人へ返す）と配布
+function onFileData(c, m) {
+  if (!m || typeof m !== 'object') return;
+  const p = byToken(c.metadata.token); if (!p) return;
+  if (window.HUB.dropFile) return;   // 試験用：ファイルの通信路が止まった状況を再現する
+  p.fconn = c;
+  if (m.t === 'vrmPut') receiveVrm(p, m);
+  else if (m.t === 'vrmGet') {
+    const v = vrms.get(m.hash);
+    if (!v) { c.send({ t: 'vrmMissing', hash: m.hash }); return; }
+    log(`${p.id}番 へVRMを送ります（${v.name}）`);
+    sendChunks(c, { t: 'vrmData', hash: m.hash, name: v.name }, v.buf).catch(e => log('VRMの送信に失敗: ' + e.message, '#ff6b7a'));
+  }
+}
+function receiveVrm(p, m) {
+  if (vrms.has(m.hash)) { if (m.i === m.n - 1 || !p.sentDoneFor || p.sentDoneFor !== m.hash) { p.sentDoneFor = m.hash; p.conn?.open && p.conn.send({ t: 'vrmProg', hash: m.hash, p: 1 }); } return; }
+  const r = col.add(m), now = performance.now();
+  p.upload = r.progress; p.upAt = now; renderSoon();
+  if (r.done || r.progress - (p.upSent || 0) >= 0.02 || now - (p.upSentAt || 0) > 500) {
+    p.upSent = r.progress; p.upSentAt = now;
+    if (p.conn && p.conn.open) p.conn.send({ t: 'vrmProg', hash: m.hash, p: r.progress });
+  }
+  if (r.done) {
+    vrms.set(m.hash, { buf: r.buf, name: m.name }); vrmCache.put(m.hash, r.buf, m.name);
+    p.upload = null; p.upSent = 0;
+    log(`${p.id}番のVRMを受け取りました（${m.name}, ${(r.buf.byteLength / 1048576).toFixed(1)}MB）`); pushRoom();
+  }
+}
+// 経路（直接 / 中継）を3秒おきに調べる
+setInterval(async () => { for (const p of Object.values(slots)) if (p.online && p.conn) { const r = await routeOf(p.conn); if (r) p.route = r; } }, 3000);
 function onClose(c) {
   const p = slotOf(c); if (!p) return;
   p.online = false; p.offAt = performance.now(); p.conn = null;
@@ -144,12 +181,7 @@ async function onData(c, m) {
       pushRoom(); break;
     }
     case 'avatar': p.vrm = m.vrm || null; if (p.vrm && !vrms.has(p.vrm.hash)) await askVrm(p); pushRoom(); break;
-    case 'vrmPut': {
-      const r = col.add(m);
-      p.upload = r.progress; renderSoon();
-      if (r.done) { vrms.set(m.hash, { buf: r.buf, name: m.name }); vrmCache.put(m.hash, r.buf, m.name); p.upload = null; log(`${p.id}番のVRMを受け取りました（${m.name}, ${(r.buf.byteLength / 1048576).toFixed(1)}MB）`); pushRoom(); }
-      break;
-    }
+    case 'vrmPut': receiveVrm(p, m); break;   // 古い版のゴーグル（通信路1本）用
     case 'vrmGet': {
       const v = vrms.get(m.hash);
       if (!v) { c.send({ t: 'vrmMissing', hash: m.hash }); break; }
@@ -193,7 +225,7 @@ function sendA(id) {   // Wiiリモコンの Ⓐ を押して離したことに�
   setTimeout(() => p.conn && p.conn.open && p.conn.send({ t: 'in', id: 0x30, ts: performance.now(), d: [0x00, 0x00] }), 150);
 }
 function kick(id) { const p = slots[id]; if (!p) return; try { p.conn && p.conn.close(); } catch (e) {} delete slots[id]; wiis.forEach(w => { if (w.to === id) w.to = 0; }); log(`${id}番 を外しました`); pushRoom(); }
-window.HUB = { slots, vrms, resetPlayer, sendA, kick, get code() { return code; } };
+window.HUB = { slots, vrms, resetPlayer, sendA, kick, dropFile: false, get code() { return code; } };
 
 /* ---------- 表示 ---------- */
 let renderT = 0;
@@ -203,12 +235,13 @@ function render() {
   const rows = [];
   for (let i = 1; i <= MAX_PLAYERS; i++) {
     const p = slots[i];
-    if (!p) { rows.push(`<tr class="muted"><td><span class="dot" style="background:${COLORS[i]}"></span>${i} ${COLOR_NAMES[i]}</td><td colspan="6">空き</td></tr>`); continue; }
-    const v = p.vrm ? `${esc(p.vrm.name || '')} ${(p.vrm.size / 1048576).toFixed(1)}MB ${vrms.has(p.vrm.hash) ? '<span class="ok">✓</span>' : p.upload != null ? `<span class="wait">受信中 ${Math.round(p.upload * 100)}%</span>` : '<span class="wait">待ち</span>'}` : '<span class="ng">未設定</span>';
+    if (!p) { rows.push(`<tr class="muted"><td><span class="dot" style="background:${COLORS[i]}"></span>${i} ${COLOR_NAMES[i]}</td><td colspan="7">空き</td></tr>`); continue; }
+    const v = p.vrm ? `${esc(p.vrm.name || '')} ${(p.vrm.size / 1048576).toFixed(1)}MB ${vrms.has(p.vrm.hash) ? '<span class="ok">✓</span>' : p.upload != null ? (performance.now() - (p.upAt || 0) > 10000 ? `<span class="ng">止まっています ${Math.round(p.upload * 100)}%（送り直しを待っています）</span>` : `<span class="wait">受信中 ${Math.round(p.upload * 100)}%</span>`) : '<span class="wait">待ち</span>'}` : '<span class="ng">未設定</span>';
     const vw = p.view && performance.now() - p.view.t < 2000 ? `${p.view.people.length}人${p.view.yaw != null ? ' / 向き ' + Math.round(p.view.yaw) + '°' : ''}` : '—';
     const sCls = p.state === 'done' ? 'ok' : p.state === 'idle' ? '' : 'wait';
     rows.push(`<tr><td><span class="dot" style="background:${COLORS[i]}"></span>${i} ${COLOR_NAMES[i]}</td><td>${esc(p.name)}${p.client === 'virtual' ? '（仮想）' : ''}</td>`
-      + `<td class="${p.online ? 'ok' : 'ng'}">${p.online ? '接続中' : '切断中'}</td><td class="${sCls}">${STATE_JP[p.state] || esc(p.state)}</td><td>${v}</td><td>${vw}</td>`
+      + `<td class="${p.online ? 'ok' : 'ng'}">${p.online ? '接続中' : '切断中'}</td>`
+      + `<td>${!p.online || !p.route ? '—' : p.route.relay ? '<span class="ng" title="PeerJSの中継サーバー経由。大きなファイルがとても遅くなります">中継（遅い）</span>' : '<span class="ok">直接</span>'}${p.online && p.route && p.route.rtt != null ? ' ' + p.route.rtt + 'ms' : ''}</td><td class="${sCls}">${STATE_JP[p.state] || esc(p.state)}</td><td>${v}</td><td>${vw}</td>`
       + `<td><button data-a="reset" data-id="${i}">変身解除</button> <button data-a="sendA" data-id="${i}">Ⓐを送る</button> <button data-a="kick" data-id="${i}">外す</button></td></tr>`);
   }
   $('players').innerHTML = rows.join('');
