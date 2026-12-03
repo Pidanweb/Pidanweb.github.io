@@ -149,7 +149,7 @@ async function chooseVrm(buf, name, save) {
 $('vrmFile').onchange = async e => { const f = e.target.files[0]; if (f) chooseVrm(await f.arrayBuffer(), f.name, true); };
 meStore.get('vrm').then(v => { if (v && v.buf && !myVrm.buf) chooseVrm(v.buf, v.name || '保存済みVRM', false); });
 
-let upMsg = '';
+let upMsg = '', routeMsg = '';
 async function connect() {
   const code = $('roomCode').value.replace(/\D/g, ''), name = $('name').value.trim() || 'プレイヤー';
   LS.set('rqchat_code', code); LS.set('rqchat_name', name);
@@ -157,7 +157,8 @@ async function connect() {
   rc = new RoomClient({ code, name, client: $('cam').value === 'none' ? 'virtual' : 'goggle' });
   if (myVrm.buf) await rc.setVrm(myVrm.buf, myVrm.name);
   rc.on('status', s => setNet(s.msg, s.ok));
-  rc.on('upload', u => { upMsg = u.error ? 'VRMの送信に失敗: ' + u.error : u.progress < 1 ? `VRMを送信中 ${Math.round(u.progress * 100)}%` : ''; });
+  rc.on('upload', u => { upMsg = u.error ? u.error : u.done ? '' : `VRMを送信中（hub が受け取った分 ${Math.round((u.conf || 0) * 100)}%）${u.tries > 1 ? '・送り直し' + (u.tries - 1) + '回目' : ''}`; });
+  rc.on('route', r => { routeMsg = r.relay ? '中継サーバー経由で遅い：PCとスマホを同じWi-Fiに' : ''; });
   rc.on('room', onRoom);
   rc.on('henshin', m => { const r = rigs.get(m.id); if (r) { r.rig.startMask(); r.masked = true; } SFX.other(); });
   rc.on('reset', () => H.reset());
@@ -305,6 +306,7 @@ function draw2D(g, w, h) {
   const lines = [];
   if (netMsg) lines.push([netMsg, '#ff6b7a']);
   if (upMsg) lines.push([upMsg, '#ffd35a']);
+  if (routeMsg) lines.push([routeMsg, '#ff6b7a']);
   if (poseErr) lines.push([poseErr, '#ff6b7a']);
   if (H.card.err) lines.push([H.card.err, '#ff6b7a']);
   const me = rc && rc.id ? `${rc.id} ${COLOR_NAMES[rc.id]}・${rc.name}` : '';
