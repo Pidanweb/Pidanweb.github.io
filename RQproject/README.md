@@ -17,7 +17,7 @@ X：[@RadiqleProject](https://x.com/RadiqleProject)
 
 - **プログラム（HTML / JavaScript / Python）**：[MIT License](https://opensource.org/license/mit/) です。改変・再配布・商用利用は自由です。再配布するときは、著作権表示とライセンス文を残してください。
 
-- **`sounds/` の音声ファイル**：プログラムとは別の扱いです。出典と利用条件はファイルごとに確認してください（出典は今後このREADMEに追記します）。
+- **`sounds/` の音声ファイル**：他所のなので使わないでください
 - 読み込んでいる外部ライブラリは、それぞれのライセンスに従います。
 
 ```
