@@ -68,7 +68,7 @@
       <label><input type="checkbox" id="showCenter"> 人が映っていなくても、他の人の変身を中央に表示</label>
       <label><input type="checkbox" id="showInfo"> 処理時間を表示</label>
     </div>
-    <div class="hint">操作：Wiiリモコン Ⓐ＝変身を始める（カードを探す）／Ⓑ長押し＝変身解除。キーボードは Enter＝変身を始める、C＝カード成立、H＝「変身」、R＝解除。</div>
+    <div class="hint">操作：Wiiリモコン Ⓐ＝変身カードを探す（変身済みなら解除カードを探す）／Ⓑ長押し＝すぐ変身解除。キーボードは Enter＝変身を始める、C＝カード成立、H＝「変身」、R＝解除。</div>
   </section>
   <div class="row"><button class="go" id="startBtn">▶ 開始</button><button id="closeBtn" style="display:none">閉じる</button><button id="exitGoggle" style="display:none">通常表示に戻す</button></div>
 </div>
@@ -132,7 +132,9 @@ const H = createHensin({
   video,
   cardRes: () => +$('cardRes').value,
   alwaysScan: () => $('alwaysScan').checked,
-  onChange: s => { rc && rc.send({ t: 'state', s: s === 'cancel' ? 'idle' : s }); },
+  playerId: () => rc && rc.id,
+  // hub へは「キャンセル」は通常、「解除カード探索」は変身済みとして伝える（探索中も他の人には変身した姿のまま見せる）
+  onChange: s => { rc && rc.send({ t: 'state', s: s === 'cancel' ? 'idle' : s === 'rscan' ? 'done' : s }); },
 });
 
 /* ---------- 通信 ---------- */
@@ -264,7 +266,7 @@ $('c').addEventListener('click', () => { if (started && stage.mode === 'goggle')
 if (Q.get('auto') === '1') addEventListener('load', () => setTimeout(start, 50));
 
 /* ---------- 画面表示（片目ごとに呼ばれる） ---------- */
-const STATE_COL = { idle: '#e8f6ff', scan: '#ffd35a', standby: '#7ae7ff', listen: '#7ae7ff', henshin: '#7ae7ff', done: '#5ee08a', cancel: '#ff6b7a' };
+const STATE_COL = { idle: '#e8f6ff', scan: '#ffd35a', rscan: '#ffd35a', standby: '#7ae7ff', listen: '#7ae7ff', henshin: '#7ae7ff', done: '#5ee08a', cancel: '#ff6b7a' };
 let maxTextW = 1e9;   // ゴーグル表示では文字をレンズの円の幅に収める
 function text(g, t, x, y, size, col, align = 'center') {
   g.font = `900 ${size}px system-ui, "Hiragino Sans", sans-serif`;
@@ -287,13 +289,14 @@ function draw2D(g, w, h) {
   if (s === 'scan') { const p = H.cardProgress(); main = p > 0 ? `カード認識中 ${Math.round(p * 100)}%` : 'カードをかざして'; sub = `残り ${H.scanLeft().toFixed(1)} 秒`; }
   else if (s === 'standby') { main = '変身待機中'; sub = `${H.round} / ${HENSIN_CFG.ROUNDS}`; }
   else if (s === 'listen') { main = '「変身」と言って'; sub = `残り ${H.listenLeft().toFixed(1)} 秒  ${H.heard || ''}`; }
+  else if (s === 'rscan') { const p = H.cardProgress(); main = p > 0 ? `解除カード認識中 ${Math.round(p * 100)}%` : '解除カードをかざして'; sub = `残り ${H.scanLeft().toFixed(1)} 秒`; }
   else if (s === 'henshin') main = '変身中';
-  else if (s === 'done') main = '';
+  else if ((s === 'done' || s === 'idle') && H.msg && performance.now() / 1000 - H.t0 < 2) main = H.msg;   // 「変身解除」「解除カードが見つかりませんでした」
   else if (s === 'cancel') main = H.msg || 'キャンセル';
   if (main) text(g, main, cx, topY, big, STATE_COL[s]);
   if (sub) text(g, sub, cx, topY + big * 1.1, small, '#e8f6ff');
   // カード枠と認識の進み具合（自分のカメラに映ったカード）
-  if (s === 'scan' && H.cardVisible()) {
+  if ((s === 'scan' || s === 'rscan') && H.cardVisible()) {
     const pts = H.card.corners.map(c => { const q = stage.toView(c[0], c[1]); return [q.x, q.y]; });
     g.strokeStyle = '#ffd35a'; g.lineWidth = 3; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.closePath(); g.stroke();
     const p = H.cardProgress();
@@ -310,7 +313,7 @@ function draw2D(g, w, h) {
   if (poseErr) lines.push([poseErr, '#ff6b7a']);
   if (H.card.err) lines.push([H.card.err, '#ff6b7a']);
   const me = rc && rc.id ? `${rc.id} ${COLOR_NAMES[rc.id]}・${rc.name}` : '';
-  if (me) lines.push([`自分: ${me}　${s === 'done' ? '変身済み（Ⓑ長押しで解除）' : STATE_JP[s] || ''}${wiiOn ? '　🎮' : ''}`, rc && rc.id ? COLORS[rc.id] : '#e8f6ff']);
+  if (me) lines.push([`自分: ${me}　${s === 'done' ? '変身済み（Ⓐ→解除カード／Ⓑ長押しで解除）' : STATE_JP[s] || ''}${wiiOn ? '　🎮' : ''}`, rc && rc.id ? COLORS[rc.id] : '#e8f6ff']);
   for (const p of players) if (!rc || p.id !== rc.id) {
     const r = rigs.get(p.id);
     const vs = !p.vrm ? '（VRM未設定）' : r && r.loading ? `（VRM受信中 ${Math.round((r.progress || 0) * 100)}%）` : r && r.err ? '（VRM: ' + r.err + '）' : '';
