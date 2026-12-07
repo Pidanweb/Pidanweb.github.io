@@ -35,6 +35,17 @@
   #bB{border-radius:30px 30px 60px 60px;font-size:44px;background:#3a3f45;color:#cfd5da;border-color:#1d2024;box-shadow:0 4px 0 #1d2024}
   #bB.on{background:#5fe07a;color:#062}
   #log{font:11px/1.45 monospace;color:#9fdcea;max-height:120px;overflow:auto;white-space:pre-wrap}
+  /* ===== 戦闘中の画面（ゲームから {t:'mode', v:'play'} が来た時だけ）：上の横長＝HOME / 残り全部＝A =====
+     下の方を持つので上には指が届きにくい → 押し間違えにくい。左右どちらの手でも同じ */
+  #play{position:fixed;inset:0;z-index:50;display:none;flex-direction:column;background:#0a1110;touch-action:none}
+  body.play #play{display:flex}
+  body.play main{visibility:hidden}
+  #pH{flex:0 0 16%;display:grid;place-items:center;font:bold 26px sans-serif;color:#9fdcea;background:#10262b;border-bottom:2px solid #7ae7ff55;touch-action:none;-webkit-tap-highlight-color:transparent}
+  #pH.on{background:#5fe07a;color:#062}
+  #pA{flex:1;display:grid;place-items:center;font:bold 120px sans-serif;color:#3a5a60;background:radial-gradient(circle at 50% 55%,#173a40,#0a1110 70%);touch-action:none;-webkit-tap-highlight-color:transparent}
+  #pA>div{text-align:center;line-height:1}
+  #pA small{display:block;font:15px sans-serif;color:#5f8a92;text-align:center;margin-top:14px;padding:0 12px}
+  #pA.on{background:radial-gradient(circle at 50% 55%,#5fe07a,#1f6b34 75%);color:#062}
 </style>
 </head>
 <body>
@@ -55,8 +66,10 @@
   </div>
   <section><details><summary>センサーの値</summary><div id="vals" style="margin-top:6px">—</div></details></section>
   <section><details><summary>ログ</summary><div id="log" style="margin-top:6px"></div></details></section>
-  <small>スマホを縦に持ってWiiリモコンのように使います（Bは右端の縦長ボタン）。画面は点けたままに（自動で消えないようにしています）。iPhone は「接続」を押した時にモーションセンサーの許可が出ます。</small>
+  <small>スマホを縦に持ってWiiリモコンのように使います（Bは右端の縦長ボタン）。画面は点けたままに（自動で消えないようにしています）。iPhone は「接続」を押した時にモーションセンサーの許可が出ます。<br>
+  剣士で戦っている間は、画面が「上の横長＝HOME（メニュー）／残り全部＝A（ガード）」に切り替わります。メニューを開くと元の画面に戻ります。</small>
 </main>
+<div id="play"><div id="pH">⌂ HOME（メニュー）</div><div id="pA"><div>A<small>押している間ガード<br>振る＝斬る ／ 振り上げ＝パリィ</small></div></div></div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -131,6 +144,16 @@ function bindBtn(el, k){
   el.addEventListener('pointerenter', e => { if (e.buttons){ ps.add(e.pointerId); upd(); } });   // 指を滑らせて入っても押せる
 }
 bindBtn($('bA'), 'a'); bindBtn($('bB'), 'b'); bindBtn($('bM'), 'minus'); bindBtn($('bH'), 'home'); bindBtn($('bP'), 'plus');
+bindBtn($('pA'), 'a'); bindBtn($('pH'), 'home');
+// 画面の切り替え（ゲームから {t:'mode', v:'play' | 'full'}）。切り替えた瞬間は全部のボタンを離したことにする
+let mode = 'full';
+function setMode(v){
+  v = v === 'play' ? 'play' : 'full'; if (v === mode) return; mode = v;
+  for (const k in btn) if (btn[k]) setBtn(k, false);
+  document.querySelectorAll('.bt.on, .arm.on, #pA.on, #pH.on').forEach(e => e.classList.remove('on'));
+  document.body.classList.toggle('play', v === 'play');
+  log('画面: ' + (v === 'play' ? '戦闘（HOME / A）' : '通常'));
+}
 // 十字キー：指の位置で方向を決める（指を滑らせて方向を変えられる。斜めも可）
 (function(){
   const pad = $('dpad'), arms = { up:$('dU'), down:$('dD'), left:$('dL'), right:$('dR') }, ps = new Map();
@@ -151,11 +174,13 @@ bindBtn($('bA'), 'a'); bindBtn($('bB'), 'b'); bindBtn($('bM'), 'minus'); bindBtn
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(ev, e => { if (ps.delete(e.pointerId)) upd(); });
 })();
 // 長押しメニュー・選択・ダブルタップ拡大を止める
-for (const ev of ['contextmenu', 'selectstart', 'dblclick']) $('pad').addEventListener(ev, e => e.preventDefault());
-document.addEventListener('touchmove', e => { if (e.target.closest && e.target.closest('#pad')) e.preventDefault(); }, { passive:false });
+for (const el of ['pad', 'play']) for (const ev of ['contextmenu', 'selectstart', 'dblclick']) $(el).addEventListener(ev, e => e.preventDefault());
+document.addEventListener('touchmove', e => { if (e.target.closest && e.target.closest('#pad, #play')) e.preventDefault(); }, { passive:false });
 
 // ================= PeerJS（PCの hub へ「コントローラー」として接続）=================
-let peer = null, conn = null, seq = 0, lastSend = 0;
+let peer = null, conn = null, seq = 0, lastSend = 0, modeT = 0;
+// ゲームからの「戦闘の画面にして」が5秒届かなければ（ゲームが閉じた・切れた）元の画面に戻す
+setInterval(() => { if (mode === 'play' && performance.now() - modeT > 5000) setMode('full'); }, 1000);
 function send(m){ if (conn && conn.open) try { conn.send(m); } catch (e){} }
 function sendFrame(){
   const now = performance.now(); if (now - lastSend < 14) return; lastSend = now;   // 最大 約60回/秒
@@ -174,8 +199,13 @@ function connect(code){
       send({ t:'phi', ua:navigator.userAgent, w:screen.width, h:screen.height, motion:typeof DeviceMotionEvent !== 'undefined', perm:typeof (window.DeviceMotionEvent && DeviceMotionEvent.requestPermission) === 'function' });
       log('connected (my id ' + id + ')');
     });
-    c.on('data', m => { if (m && m.t === 'vib' && navigator.vibrate) navigator.vibrate(m.ms || 40); if (m && m.t === 'ping') send({ t:'pong', ts:m.ts }); });
-    c.on('close', () => { st('peerSt', '⚠ PCとの接続が切れました', 'ng'); log('connection closed'); });
+    c.on('data', m => {
+      if (!m) return;
+      if (m.t === 'vib' && navigator.vibrate) navigator.vibrate(m.ms || 40);
+      else if (m.t === 'ping') send({ t:'pong', ts:m.ts });
+      else if (m.t === 'mode'){ setMode(m.v); modeT = performance.now(); }
+    });
+    c.on('close', () => { st('peerSt', '⚠ PCとの接続が切れました', 'ng'); log('connection closed'); setMode('full'); });
     c.on('error', e => { st('peerSt', '❌ 通信エラー ' + (e.type || e.message), 'ng'); });
   });
   peer.on('error', e => { st('peerSt', '❌ ' + (e.type === 'peer-unavailable' ? 'コードが見つかりません（PCで hub を開いていますか？）' : (e.type || e.message)), 'ng'); log('peer error ' + e.type); });
