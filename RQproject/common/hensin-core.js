@@ -5,7 +5,14 @@
 //    idle(通常) ─リモコンの合図(arm)→ scan(カード探索・最大6秒)
 //      ─カード(ArUco 4x4 の ID1)を1秒見続ける→ standby(待機音×3) → listen(「変身」受付5秒)
 //      → standby(待機音×3) → listen(受付5秒) → 言わなければ cancel → idle
-//      listen 中に「変身」→ henshin(1秒) → done(変身済み) ─reset→ idle
+//      listen 中に「変身」→ henshin(1秒) → done(変身済み)
+//    done ─リモコンの合図(arm)→ rscan(解除カード探索・最大6秒) ─解除カード(ID10)を1秒→ idle（見つからなければ done に戻る）
+//    どの状態からでも reset() で idle
+//
+//  カードのID（ArUco 4x4、OpenCV DICT_4X4_50 と同じ並び）
+//    1〜4 = 変身カード（1番赤・2番青・3番黄・4番緑）。今はどれでも変身できる（CARD_MATCH_PLAYER で自分の番号だけにできる）
+//    10   = 変身解除カード
+//    5〜9, 11〜 = 予備（フォームチェンジなど）
 //
 //  カードは自分のゴーグルの30〜40cm前にかざす想定（近いので低い解像度で十分）。
 //  カードの探索は scan の間だけ動かす（ふだんはスマホを軽くしておく）。
@@ -17,7 +24,9 @@
 // =====================================================================
 
 export const HENSIN_CFG = {
-  CARD_ID: 1,          // 変身カードのマーカーID（OpenCV DICT_4X4_50 の1番）
+  HENSHIN_IDS: [1, 2, 3, 4],   // 変身カードのマーカーID
+  RELEASE_ID: 10,              // 変身解除カードのマーカーID
+  CARD_MATCH_PLAYER: false,    // true にすると自分の番号のカードでしか変身できない（opt.playerId() を使う）
   SCAN_S: 6,           // 合図からカードを探す時間(秒)
   CARD_HOLD_MS: 1000,  // この時間見え続けたら待機へ
   CARD_GAP_MS: 350,    // この時間以内の見失いは「見え続けている」とみなす
@@ -70,6 +79,7 @@ export const SFX = {
   },
   other() { const t = audio().currentTime; noise(t, 0.6, 500, 4000, 0.12); tone(t + 0.1, 523, 784, 0.5, 'triangle', 0.06); },   // 他の人の変身（控えめ）
   cancel() { const t = audio().currentTime; tone(t, 660, 220, 0.5, 'triangle', 0.15); },
+  release() { const t = audio().currentTime; noise(t, 0.7, 5000, 300, 0.25); [523, 392, 330, 262].forEach((f, i) => tone(t + i * 0.09, f, f, 0.18, 'square', 0.06)); },
   tick() { const t = audio().currentTime; tone(t, 1760, 1760, 0.04, 'square', 0.05); },
 };
 export async function loadSound(key, src) {
@@ -116,12 +126,14 @@ export function createHensin(opt) {
   const alwaysScan = opt.alwaysScan || (() => false);
   const onChange = opt.onChange || (() => {});
   const onHenshin = opt.onHenshin || (() => {});
+  const onRelease = opt.onRelease || (() => {});
+  const playerId = opt.playerId || (() => null);
   const nowS = () => performance.now() / 1000;
   const hasVideo = () => video && video.readyState >= 2 && video.videoWidth > 0;
 
   const H = {
     state: 'idle', t0: nowS(), round: 1, beeps: 0, heard: '', msg: '',
-    card: { ready: false, err: '', busy: false, seenAt: -1e9, holdStart: null, corners: null, ms: 0, n: 0, rate: 0, rateT: 0 },
+    card: { ready: false, err: '', busy: false, seenAt: -1e9, holdStart: null, corners: null, id: null, ms: 0, n: 0, rate: 0, rateT: 0 },
   };
   const card = H.card;
   function set(s, msg = '') {
@@ -151,15 +163,17 @@ export function createHensin(opt) {
     if (m.ready) { card.ready = true; return; }
     if (m.err) { card.err = 'カード認識エラー: ' + m.err; return; }
     card.busy = false; card.ms = m.t; card.n++;
-    const f = m.ms.find(x => x.id === C.CARD_ID);
+    const want = id => H.state === 'rscan' ? id === C.RELEASE_ID
+      : C.HENSHIN_IDS.includes(id) && (!C.CARD_MATCH_PLAYER || playerId() == null || id === playerId());
+    const f = m.ms.find(x => want(x.id));
     if (!f) return;
     const now = performance.now();
-    card.corners = f.c; card.seenAt = now;
-    if (H.state === 'scan' && card.holdStart === null) { card.holdStart = now; SFX.tick(); }
+    card.corners = f.c; card.seenAt = now; card.id = f.id;
+    if ((H.state === 'scan' || H.state === 'rscan') && card.holdStart === null) { card.holdStart = now; SFX.tick(); }
   };
   function cardStep() {
     if (!card.ready || card.busy || !hasVideo()) return;
-    if (H.state !== 'scan') return;
+    if (H.state !== 'scan' && H.state !== 'rscan') return;
     const w = Math.min(cardRes(), video.videoWidth), h = Math.round(w * video.videoHeight / video.videoWidth);
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     cx.drawImage(video, 0, 0, w, h);
@@ -204,13 +218,14 @@ export function createHensin(opt) {
 
   // ---- 状態の切り替え ----
   const beepGap = () => Math.max(C.BEEP_GAP_MIN, snd.standby ? snd.standby.duration + 0.15 : 0);
-  H.arm = () => {   // リモコンの合図。通常のときだけ
+  H.arm = () => {   // リモコンの合図。通常なら変身カード、変身済みなら解除カードを探す
     audio();
-    if (H.state !== 'idle') return false;
+    if (H.state !== 'idle' && H.state !== 'done') return false;
     card.holdStart = null; card.corners = null;
-    set('scan'); SFX.arm();
+    set(H.state === 'done' ? 'rscan' : 'scan'); SFX.arm();
     return true;
   };
+  function release() { recEnd(); card.holdStart = null; SFX.release(); set('idle', '変身解除'); onRelease(); }
   function startStandby() {
     card.holdStart = null;
     H.round = 1; H.beeps = 0; set('standby');
@@ -219,11 +234,11 @@ export function createHensin(opt) {
   function startHenshin() { recEnd(); set('henshin'); SFX.henshin(); onHenshin(); }
   function cancel(msg) { recEnd(); set('cancel', msg); SFX.cancel(); }
   H.reset = () => { recEnd(); card.holdStart = null; set('idle'); };
-  H.debugCard = () => { audio(); if (H.state === 'idle') H.arm(); if (H.state === 'scan') startStandby(); };
+  H.debugCard = () => { audio(); if (H.state === 'idle' || H.state === 'done') H.arm(); if (H.state === 'scan') startStandby(); else if (H.state === 'rscan') release(); };
   H.debugHenshin = () => { audio(); if (H.state === 'standby' || H.state === 'listen') startHenshin(); };
   H.voice = t => { H.heard = t; if (H.state === 'listen' && isHenshin(t)) startHenshin(); };   // テスト用
   H.listenLeft = () => H.state === 'listen' ? Math.max(0, C.LISTEN_S - (nowS() - H.t0)) : 0;
-  H.scanLeft = () => H.state === 'scan' ? Math.max(0, C.SCAN_S - (nowS() - H.t0)) : 0;
+  H.scanLeft = () => H.state === 'scan' || H.state === 'rscan' ? Math.max(0, C.SCAN_S - (nowS() - H.t0)) : 0;
 
   H.update = () => {
     const now = performance.now(), t = nowS() - H.t0;
@@ -247,6 +262,10 @@ export function createHensin(opt) {
           if (H.round < C.ROUNDS) { H.round++; H.beeps = 0; set('standby'); }
           else cancel('変身キャンセル');
         }
+        break;
+      case 'rscan':
+        if (card.holdStart !== null && now - card.holdStart >= C.CARD_HOLD_MS) release();
+        else if (t >= C.SCAN_S) { SFX.cancel(); set('done', '解除カードが見つかりませんでした'); }
         break;
       case 'henshin': if (t >= C.HENSHIN_S) set('done'); break;
       case 'cancel': if (t >= 1.5) set('idle'); break;

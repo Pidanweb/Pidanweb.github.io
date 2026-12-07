@@ -23,7 +23,7 @@ export const MAX_PLAYERS = 4;
 export const CHUNK = 15 * 1024;   // VRM を送るときの1回分（PeerJS が自分で分割しない大きさ）
 export const COLORS = { 1: '#ff4d5e', 2: '#4da3ff', 3: '#ffd35a', 4: '#5ee08a' };
 export const COLOR_NAMES = { 1: '赤', 2: '青', 3: '黄', 4: '緑' };
-export const STATE_JP = { idle: '通常', scan: 'カード探索', standby: '変身待機', listen: '変身受付', henshin: '変身中', done: '変身済み', cancel: 'キャンセル' };
+export const STATE_JP = { idle: '通常', scan: 'カード探索', rscan: '解除カード探索', standby: '変身待機', listen: '変身受付', henshin: '変身中', done: '変身済み', cancel: 'キャンセル' };
 export const SITE = 'A';                       // 今は1か所だけ。遠隔参加を足すときに場所ごとに変える
 export const KEEP_OFFLINE_MS = 30 * 60 * 1000; // 切れても番号と状態をこの時間残す
 export const peerName = code => 'rqchat-' + code;
