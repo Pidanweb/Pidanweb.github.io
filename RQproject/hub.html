@@ -190,13 +190,14 @@ function startPeer(){
     if (c.metadata && c.metadata.role === 'ctrl'){ pcAccept(c); return; }   // 手に持つスマホ（コントローラー）は別枠。ゴーグルのスマホを切らない
     if (conn) try { conn.close(); } catch (e){}
     conn = c;
-    c.on('open', () => { st('phoneSt', 'スマホ: 接続中 ✅', 'ok'); sendWiiState(); sendVoiceCap(); sendCal(); });
+    c.on('open', () => { st('phoneSt', 'スマホ: 接続中 ✅', 'ok'); sendWiiState(); sendVoiceCap(); sendCal(); sendCtrlState(); });
     c.on('data', onPhone);
     c.on('close', () => { if (conn === c){ conn = null; st('phoneSt', 'スマホ: 切断されました', 'ng'); if (vo.want) voStop(); } });
   });
 }
 const send = m => { if (conn && conn.open) conn.send(m); };
 const sendWiiState = () => send({ t:'wii', on:!!dev });
+const sendCtrlState = () => send({ t:'ctrl', on:!!(pc.conn && pc.conn.open), ua:pc.ua || '' });   // 手に持つスマホ（コントローラー）がつながっているか
 const sendVoiceCap = () => send({ t:'voiceCap', ok:!!SRC && $('voiceOn').checked });
 
 // ================= 音声認識（PCのマイク）=================
@@ -275,7 +276,8 @@ if ('hid' in navigator){
 function onPhone(m){
   if (!m) return;
   if (m.t === 'out' && dev) dev.sendReport(m.id, new Uint8Array(m.d)).catch(() => {});
-  else if (m.t === 'hi'){ sendWiiState(); sendVoiceCap(); sendCal(); }
+  else if (m.t === 'hi'){ sendWiiState(); sendVoiceCap(); sendCal(); sendCtrlState(); }
+  else if (m.t === 'pout') pcSend(m.m);   // ゲーム → 手に持つスマホ（振動・画面の切り替え）
   else if (m.t === 'voice'){ if (m.cmd === 'start') voStart(); else voStop(); }
   else if (m.t === 'spec') specIn(m);   // 観戦カメラ：ゲームのボスの状態
 }
@@ -284,7 +286,7 @@ setInterval(() => { st('rateSt', dev ? `受信 ${nRep} 回/秒` + (conn ? ' → 
 // ================= 📱 スマホコントローラー（手に持つスマホのセンサー → このページ）=================
 // phone_ctrl.html が PeerJS で metadata:{role:'ctrl'} を付けてつないでくる。
 // 届くもの: {t:'pm'} センサーの値（約60回/秒）/ {t:'pbtn'} ボタン / {t:'prate'} 1秒ごとの受信回数 / {t:'plog'} スマホ側のログ / {t:'phi'} 端末情報
-// 今は表示とログだけ。ゲームへの転送はまだしない
+// ゲーム（ゴーグルのスマホ・PCのゲーム）がつながっていれば pm / pbtn をそのまま転送する（剣士はスマホを剣にして遊べる：common/phone-sword.js）
 const pc = { conn:null, last:null, n:0, hz:0, hist:[], lastSeq:-1, lost:0, sens:{ m:0, o:0 }, peakG:0, lastEvt:0, rtt:null };
 const PC_HIST = 240;
 function pcLog(t, col){
@@ -296,9 +298,9 @@ function pcAccept(c){
   if (pc.conn) try { pc.conn.close(); } catch (e){}
   pc.conn = c; pc.lastSeq = -1; pc.lost = 0; pc.hist.length = 0;
   pcLog('接続要求 peer=' + c.peer);
-  c.on('open', () => { st('pcSt', 'スマホコントローラー: 接続中 ✅（センサー待ち）', 'ok'); pcLog('接続しました', '#5fe07a'); });
+  c.on('open', () => { st('pcSt', 'スマホコントローラー: 接続中 ✅（センサー待ち）', 'ok'); pcLog('接続しました', '#5fe07a'); sendCtrlState(); });
   c.on('data', pcData);
-  c.on('close', () => { if (pc.conn === c){ pc.conn = null; st('pcSt', 'スマホコントローラー: 切断されました', 'ng'); pcLog('切断されました', '#ff4d5e'); } });
+  c.on('close', () => { if (pc.conn === c){ pc.conn = null; st('pcSt', 'スマホコントローラー: 切断されました', 'ng'); pcLog('切断されました', '#ff4d5e'); sendCtrlState(); } });
   c.on('error', e => pcLog('通信エラー ' + (e.type || e.message), '#ff4d5e'));
 }
 const pcSend = m => { if (pc.conn && pc.conn.open) pc.conn.send(m); };
@@ -310,6 +312,7 @@ function pcData(m){
     if (pc.lastSeq >= 0 && m.n > pc.lastSeq + 1) pc.lost += m.n - pc.lastSeq - 1;
     pc.lastSeq = m.n; pc.last = m; pc.lastT = performance.now();
     pc.hist.push(m); if (pc.hist.length > PC_HIST) pc.hist.shift();
+    send(m);   // ゲームへ転送
     recFeed(m);
     // 動作確認用の簡単な検出（ログに出すだけ）：振り（重力抜きの加速度が大きい）・素早いひねり（角速度が大きい）
     const la = pcMag(m.la), gy = pcMag(m.g), now = performance.now();
@@ -318,12 +321,14 @@ function pcData(m){
       else if (gy > 400){ pc.lastEvt = now; pcLog(`🌀 ひねりを検出  |角速度| ${gy.toFixed(0)} deg/s`, '#ffd35a'); $('pcEvt').textContent = '🌀 ひねり'; }
     }
   } else if (m.t === 'pbtn'){
+    send(m);   // ゲームへ転送
     recBtn(m);
     pcLog(`ボタン ${m.k.toUpperCase()} ${m.v ? '押した' : '離した'}`, m.v ? '#5fe07a' : '#9fdcea');
     const e = $(m.k === 'a' ? 'pcBtnA' : 'pcBtnB'); e.style.background = m.v ? '#5fe07a' : ''; e.style.color = m.v ? '#062' : '';
   } else if (m.t === 'prate'){ pc.sens = m; }
   else if (m.t === 'plog'){ pcLog('[スマホ] ' + m.msg, '#c9a8ff'); }
   else if (m.t === 'phi'){
+    pc.ua = m.ua || ''; sendCtrlState();
     pcLog(`端末: ${m.w}×${m.h}  motion:${m.motion ? 'あり' : 'なし'}  許可方式:${m.perm ? 'iOS式（要許可）' : '自動'}`);
     pcLog('UA: ' + m.ua);
   } else if (m.t === 'pong'){ pc.rtt = performance.now() - m.ts; }
