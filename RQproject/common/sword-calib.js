@@ -10,6 +10,8 @@
 //
 //  Wiiリモコンがつながっていない時は「Wiiリモコンをつないでください」で待つ（剣士はマウスでは戦わない）。
 //  ジャイロ（MotionPlus）がないWiiリモコンの時は ②③ を飛ばして ④ だけ。
+//  スマホコントローラーで遊ぶ時（ゲーム側の window.RQ_PHONE）は ② が「スマホを画面を上にして水平に持ってください」になる
+//  （水平で静止したら、その向きを基準にする。④ はスマホで振って砕く）。
 //
 //  ゲーム本体の <script> と boss-intro.js より後ろで読み込む：<script src="../common/sword-calib.js"></script>
 //  使うもの：THREE / camera / wii / ctl / calStart / stillUpd / actx / vol / shake / wiiRumble
@@ -20,7 +22,9 @@
   const T_INTRO = 1.4, T_DONE = 1.3, T_ARM = .45, T_BREAK = 1.0, T_WAIT_MP = 4.0;   // 秒
   const C = { on:false, ph:'', t0:0, done:null, frags:[], drawn:'', mpWait:0 };
   const now = () => performance.now()/1000;
-  const useWii = () => !!wii.dev;
+  const PHN = () => (window.RQ_PHONE && RQ_PHONE.active()) ? RQ_PHONE : null;   // スマホコントローラーで遊んでいる時
+  const useWii = () => !!wii.dev || !!PHN();
+  const T_FLAT = .8;   // 水平に静止してほしい秒数
 
   // ---------- 音 ----------
   const ac = () => { try { actx = actx || new AudioContext(); if (actx.state === 'suspended') actx.resume(); return actx; } catch (e){ return null; } };
@@ -104,6 +108,7 @@
   function go(ph){ C.ph = ph; C.t0 = now(); C.drawn = ''; }
   function afterIntro(){
     if (!useWii()){ go('nowii'); return; }
+    if (PHN()){ go('flat'); return; }
     const m = wii.mp;
     if (m.ok){ calStart(); go('still'); return; }
     if (m.state === 'none'){ go('swing'); return; }   // ジャイロなし
@@ -120,7 +125,7 @@
         show('キャリブレーションを\n開始します', '', '#7ae7ff');
         if (el >= T_INTRO) afterIntro(); break;
       case 'nowii':   // Wiiリモコンがつながるまで待つ
-        show('Wiiリモコンを\nつないでください', '右上の 🎮 Wii接続（ゴーグルはPCの中継ページ）', '#ffb35a');
+        show('Wiiリモコンか\nスマホをつないでください', '右上の 🎮 Wii接続 / スマホコントローラーはPCの中継ページへ', '#ffb35a');
         if (useWii()) afterIntro(); break;
       case 'wait':   // Wiiリモコンのジャイロがまだ準備中
         show('剣を準備中…', 'Wiiリモコンのジャイロを確認しています', '#7ae7ff');
@@ -133,11 +138,18 @@
         if (m.calibrated){ SND.ok(); try { wiiRumble(120); } catch (e){} go('done'); break; }
         if (!m.cal) calStart();   // ほかの所で止められた時の保険
         show('剣を静止してください', m.calPct > 0 ? 'そのまま…' : 'Wiiリモコンを動かさずに持ってください', '#7ae7ff', m.calPct || 0); break;
+      case 'flat': {   // スマホ: 画面を上にして水平に静止
+        const ph = PHN(); if (!ph){ go('nowii'); break; }
+        const d = ph.flatDur();
+        if (d >= T_FLAT){ ph.fixFlat(); SND.ok(); try { wiiRumble(120); } catch (e){} go('done'); break; }
+        show('スマホを画面を上にして\n水平に持ってください', d > 0 ? 'そのまま…' : '剣を構えるように、動かさずに', '#7ae7ff', Math.round(d/T_FLAT*100)); break;
+      }
       case 'done':
         show('✔ キャリブレーション完了', '', '#5fe07a');
         if (el >= T_DONE) go('swing'); break;
       case 'swing':
         if (!useWii()){ go('nowii'); break; }
+        if (PHN() && el >= T_ARM && PHN().swingAt > (C.t0 + T_ARM)*1000){ shatter(); break; }   // スマホで振った
         show('剣を振って\nこのウィンドウを破壊してください', '', '#ffb35a'); break;
       case 'break':
         for (const f of C.frags){ const u = f.userData; u.vy -= 6*dt; f.position.x += u.vx*dt; f.position.y += u.vy*dt; f.position.z += u.vz*dt;

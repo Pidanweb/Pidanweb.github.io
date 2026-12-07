@@ -1,7 +1,7 @@
 // =====================================================================
 //  ゴーグル中のメニュー（goggle-menu.js）
 //  ゴーグルに入れている間は画面をタッチできないので、Wiiリモコンだけで操作できるメニューを出す。
-//    HOME … メニューを開く／閉じる
+//    HOME … メニューを開く／閉じる（スマホコントローラーでも同じ：rqGogMenu.press(k)）
 //    十字キー … 項目を選ぶ　　A … 決定　　B … 閉じる
 //  メニューは3Dの板としてカメラの前に出すので、左右どちらの目にも同じように見える。
 //  開いている間はゲームを止める（ゲームの menuOn を使う。画面の☰メニューは出さない）。
@@ -66,13 +66,23 @@ window.RQLog = {
   function close(){
     if (!M.open) return; M.open = false; M.mask = true; board.visible = false; window.RQ_GMENU_OPEN = false; menuOn = false;
   }
-  window.rqGogMenu = { open, close, isOpen:() => M.open };
+  // スマホコントローラーのボタン（押した瞬間）。HOME で開閉、開いている間は 十字キー＝選ぶ / A＝決定 / B＝閉じる
+  function press(k){
+    if (!head.on) return false;
+    if (!M.open){ if (k === 'home'){ open(); return true; } return false; }
+    if (k === 'up' || k === 'left'){ M.sel = (M.sel - 1 + M.items.length) % M.items.length; draw(); }
+    else if (k === 'down' || k === 'right'){ M.sel = (M.sel + 1) % M.items.length; draw(); }
+    else if (k === 'a'){ const it = M.items[M.sel]; if (it) it.run(); }
+    else if (k === 'b' || k === 'home') close();
+    return true;
+  }
+  window.rqGogMenu = { open, close, isOpen:() => M.open, press };
   let wasOn = head.on;
   setInterval(() => {
     if (M.open && !head.on) close();   // ゴーグルを終えたら閉じる
     if (wasOn !== head.on){
       wasOn = head.on; try { if (has('dbgDraw')) dbgDraw(); } catch (e){}   // ログの出し分け（ゴーグル中は画面左上のログを消す）
-      if (head.on) setTimeout(() => { try { if (has('popCam')) popCam('Wii の HOME でメニュー', '#7ae7ff', .5, 3); } catch (e){} }, 2500);   // メニューがあることを知らせる
+      if (head.on) setTimeout(() => { try { if (has('popCam')) popCam('HOME でメニュー', '#7ae7ff', .5, 3); } catch (e){} }, 2500);   // メニューがあることを知らせる
     }
   }, 300);
 
