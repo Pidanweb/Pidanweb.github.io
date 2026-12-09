@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>かるボイス</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff6f8,#1b1418);--card:light-dark(#fff,#261c22);--ink:light-dark(#2a1a22,#f6e9ef);--sub:light-dark(#8a6b79,#b79aa7);--ac:#e8507a;--ac2:light-dark(#ffd9e4,#4a2433);--line:light-dark(#f0d6df,#3a2a32)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "M PLUS Rounded 1c","Hiragino Maru Gothic ProN","Meiryo",sans-serif}
+main{max-width:860px;margin:auto;padding:24px 16px 48px}
+h1{font-size:34px;line-height:1.05;margin:0 0 4px}
+.sub{color:var(--sub);margin:0 0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;margin-bottom:16px}
+.top{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+button{font:inherit;border:0;border-radius:12px;padding:12px 18px;min-height:44px;cursor:pointer;background:var(--ac2);color:var(--ink)}
+button.main{background:var(--ac);color:#fff;font-weight:700;font-size:18px;padding:14px 28px}
+button.on{background:var(--ac);color:#fff}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.meter{flex:1;min-width:180px}
+.bar{height:12px;border-radius:6px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#5cc98a,#f5c04a 70%,#e8507a);transition:width .05s}
+.stat{color:var(--sub);font-size:14px;margin-top:6px;font-variant-numeric:tabular-nums}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 5em;gap:12px;align-items:center;margin:14px 0}
+.row output{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+input[type=range]{width:100%;accent-color:var(--ac);height:28px}
+select{font:inherit;font-size:16px;width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);min-height:44px}
+label.sel{display:block;margin:10px 0}label.sel span{display:block;font-size:14px;color:var(--sub);margin-bottom:4px}
+.presets{display:flex;flex-wrap:wrap;gap:8px}
+.chk{display:flex;gap:10px;align-items:center;margin:8px 0;min-height:32px}.chk input{width:20px;height:20px;accent-color:var(--ac)}
+h2{font-size:18px;margin:0 0 8px}
+.note{font-size:14px;color:var(--sub)}
+details summary{cursor:pointer;font-weight:700}
+#err{color:#d33;font-weight:700}
+@media(max-width:600px){.row{grid-template-columns:1fr 4.5em}.row label{grid-column:1/-1;margin-bottom:-8px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body><main>
+<h1>かるボイス</h1>
+<p class="sub">AIなしの軽量ボイスチェンジャー。ピッチと声質（フォルマント）を別々に変えられます。</p>
+
+<div class="card">
+ <div class="top">
+  <button class="main" id="start">▶ 開始</button>
+  <button id="bypass" title="変換を一時的にオフ">原音</button>
+  <div class="meter"><div class="bar"><i id="lv"></i></div><div class="stat" id="stat">停止中</div></div>
+ </div>
+ <p id="err"></p>
+</div>
+
+<div class="card">
+ <h2>声の設定</h2>
+ <div class="presets" id="presets"></div>
+ <div class="row"><label for="pitch">ピッチ</label><input id="pitch" type="range" min="-12" max="12" step="0.5" value="0"><output id="pitchO"></output></div>
+ <div class="row"><label for="formant">声質</label><input id="formant" type="range" min="60" max="160" step="1" value="100"><output id="formantO"></output></div>
+ <div class="row"><label for="bright">明るさ</label><input id="bright" type="range" min="-12" max="12" step="1" value="0"><output id="brightO"></output></div>
+ <div class="row"><label for="gain">音量</label><input id="gain" type="range" min="0" max="300" step="5" value="120"><output id="gainO"></output></div>
+ <div class="row"><label for="gate">ノイズゲート</label><input id="gate" type="range" min="0" max="60" step="1" value="12"><output id="gateO"></output></div>
+ <p class="note">ピッチ＝声の高さ、声質＝口や喉の大きさの感じ。女声化はピッチ＋5〜8、声質110〜120%あたりが目安です。</p>
+</div>
+
+<div class="card">
+ <h2>入出力</h2>
+ <label class="sel"><span>マイク</span><select id="inDev"><option value="">既定のマイク</option></select></label>
+ <label class="sel"><span>出力先（Discordなどに送るなら「CABLE Input」）</span><select id="outDev"><option value="">既定のスピーカー</option></select></label>
+ <label class="chk"><input type="checkbox" id="mon"> 自分の声をモニターする</label>
+ <label class="sel"><span>モニター先</span><select id="monDev"><option value="">既定のスピーカー</option></select></label>
+ <label class="chk"><input type="checkbox" id="proc"> ブラウザのノイズ抑制・エコー除去を使う（遅延と音質劣化が増えます）</label>
+ <p class="note">出力先やモニター先の切り替えはChrome / Edgeで使えます。</p>
+</div>
+
+<div class="card">
+ <details><summary>Discord・配信ソフトで使うには</summary>
+ <ol>
+  <li>無料の仮想オーディオ「VB-CABLE」（vb-audio.com）をインストールしてPCを再起動。</li>
+  <li>この画面の「出力先」を <b>CABLE Input</b> にして開始。</li>
+  <li>Discord・OBS・ゲーム側のマイクを <b>CABLE Output</b> にする。</li>
+  <li>自分の声を聞きたいときは「モニターする」をオンにして、モニター先をヘッドホンに。</li>
+ </ol>
+ <p class="note">このタブは開いたままにしてください（最小化はOK）。ハウリングを防ぐためヘッドホン推奨。</p>
+ </details>
+</div>
+</main>
+<script type="text/plain" id="wk">// Lightweight TD-PSOLA pitch/formant shifter (no AI). Runs in AudioWorklet.
+class KoeProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.N = 16384; this.M = this.N - 1;
+    this.inBuf = new Float32Array(this.N);
+    this.outBuf = new Float32Array(this.N);
+    this.wBuf = new Float32Array(this.N);
+    this.HOP = 256; this.W = 1024; this.DS = 4;
+    this.TMAX = 600; this.TMIN = 60; this.TUNV = 384;
+    this.L = Math.ceil(this.TMAX * (1 + 1 / 0.6)) + 64; // latency in samples
+    this.hist = new Float32Array(256).fill(this.TUNV); // period per hop
+    this.voiced = new Uint8Array(256);
+    this.inPos = 0; this.ts = 0; this.aMark = 0;
+    this.pitch = 1; this.formant = 1; this.gate = 0.004; this.bypass = false;
+    this.gateGain = 0; this.gateHold = 0; this.lastF0 = 0; this.reportCt = 0;
+    this.yd = new Float32Array(this.W / this.DS);
+    this.dd = new Float32Array(Math.ceil(this.TMAX / this.DS) + 2);
+    this.port.onmessage = (e) => {
+      const d = e.data;
+      if (d.pitch !== undefined) this.pitch = Math.pow(2, d.pitch / 12);
+      if (d.formant !== undefined) this.formant = Math.min(1.6, Math.max(0.6, d.formant));
+      if (d.gate !== undefined) this.gate = d.gate;
+      if (d.bypass !== undefined) this.bypass = d.bypass;
+    };
+  }
+  detect(end) {
+    // YIN on 4x decimated window ending at `end`
+    const DS = this.DS, n = this.W / DS, x = this.yd, M = this.M, b = this.inBuf;
+    let e = 0;
+    for (let i = 0; i < n; i++) {
+      const p = end - this.W + i * DS;
+      const v = (b[p & M] + b[(p + 1) & M] + b[(p + 2) & M] + b[(p + 3) & M]) * 0.25;
+      x[i] = v; e += v * v;
+    }
+    const rms = Math.sqrt(e / n);
+    const tMin = Math.floor(this.TMIN / DS), tMax = Math.ceil(this.TMAX / DS);
+    const win = n - tMax;
+    if (rms < this.gate * 0.7) return 0;
+    let cum = 0, prev = 1, best = -1;
+    const d = this.dd;
+    for (let t = 1; t <= tMax + 1; t++) {
+      let s = 0;
+      for (let j = 0; j < win; j++) { const q = x[j] - x[j + t]; s += q * q; }
+      cum += s;
+      d[t] = cum > 0 ? s * t / cum : 1;
+    }
+    for (let t = tMin; t <= tMax; t++) {
+      if (d[t] < 0.2) {
+        while (t + 1 <= tMax && d[t + 1] < d[t]) t++;
+        best = t; break;
+      }
+    }
+    if (best < 0) return 0;
+    const a = d[best - 1], c = d[best + 1], m = d[best];
+    const den = a - 2 * m + c;
+    const off = den !== 0 ? 0.5 * (a - c) / den : 0;
+    return (best + Math.max(-1, Math.min(1, off))) * DS;
+  }
+  periodAt(t) {
+    const h = Math.floor(t / this.HOP) & 255;
+    return this.hist[h];
+  }
+  process(inputs, outputs) {
+    const inp = inputs[0] && inputs[0][0];
+    const out = outputs[0][0];
+    if (!out) return true;
+    const len = out.length, M = this.M;
+    const ib = this.inBuf, ob = this.outBuf, wb = this.wBuf;
+    // write input
+    for (let i = 0; i < len; i++) {
+      const p = this.inPos + i;
+      ib[p & M] = inp ? inp[i] : 0;
+      if (((p + 1) % this.HOP) === 0) {
+        const f = this.detect(p + 1);
+        const center = p + 1 - this.W / 2;
+        const h = Math.floor(center / this.HOP) & 255;
+        if (f > 0) { this.hist[h] = f; this.voiced[h] = 1; this.lastF0 = sampleRate / f; }
+        else { this.hist[h] = this.TUNV; this.voiced[h] = 0; this.lastF0 = 0; }
+      }
+    }
+    this.inPos += len;
+    const tOut0 = this.inPos - len - this.L, tOutEnd = tOut0 + len;
+    if (this.bypass) {
+      for (let i = 0; i < len; i++) out[i] = ib[(tOut0 + i) & M];
+      this.ts = tOutEnd; this.aMark = tOutEnd;
+      return true;
+    }
+    const f = this.formant, p = this.pitch;
+    if (this.ts < tOut0 - 2 * this.TMAX) { this.ts = tOut0; this.aMark = tOut0; }
+    // synthesize grains
+    for (;;) {
+      const T0 = this.periodAt(this.ts);
+      const Hs = T0 / f;
+      if (this.ts - Hs >= tOutEnd) break;
+      // advance analysis marks (spaced by local period) up to ts
+      let guard = 0;
+      while (guard++ < 64) {
+        const Ta = this.periodAt(this.aMark);
+        if (this.aMark + Ta <= this.ts) this.aMark += Ta; else break;
+      }
+      if (this.aMark > this.ts) this.aMark = this.ts;
+      const ta = this.aMark;
+      const n0 = Math.ceil(this.ts - Hs), n1 = Math.floor(this.ts + Hs);
+      const inv = Math.PI / Hs;
+      for (let n = n0; n <= n1; n++) {
+        const u = n - this.ts;
+        const w = 0.5 + 0.5 * Math.cos(u * inv);
+        const pos = ta + u * f;
+        const pi = Math.floor(pos), fr = pos - pi;
+        const s = ib[pi & M] + (ib[(pi + 1) & M] - ib[pi & M]) * fr;
+        ob[n & M] += s * w; wb[n & M] += w;
+      }
+      this.ts += T0 / p;
+    }
+    // read output + gate
+    const g = this.gate;
+    for (let i = 0; i < len; i++) {
+      const t = (tOut0 + i) & M;
+      const ws = wb[t];
+      let v = ws > 1e-3 ? ob[t] / ws : 0;
+      ob[t] = 0; wb[t] = 0;
+      const lvl = Math.abs(ib[t]);
+      const target = (lvl > g || this.gateHold > 0) ? 1 : 0;
+      if (lvl > g) this.gateHold = 4800; else if (this.gateHold > 0) this.gateHold--;
+      this.gateGain += (target - this.gateGain) * (target ? 0.01 : 0.0005);
+      out[i] = v * this.gateGain;
+    }
+    if (++this.reportCt >= 24) {
+      this.reportCt = 0;
+      this.port.postMessage({ f0: this.lastF0, latency: this.L / sampleRate });
+    }
+    return true;
+  }
+}
+registerProcessor('koe-processor', KoeProcessor);
+</script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const S={pitch:0,formant:100,bright:0,gain:120,gate:12,inDev:'',outDev:'',monDev:'',mon:false,proc:false};
+try{Object.assign(S,JSON.parse(localStorage.getItem('karuvoice')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('karuvoice',JSON.stringify(S))}catch(e){}};
+const presets=[['リセット',0,100],['女声',7,115],['かわいい',9,122],['お姉さん',5,108],['男声',-6,88],['低音ボス',-10,80],['子ども',10,130]];
+$('presets').innerHTML=presets.map((p,i)=>`<button data-i="${i}">${p[0]}</button>`).join('');
+let ctx,node,src,stream,hp,shelf,gainN,ana,msd,monEl,running=false,bypass=false;
+const fmt={pitch:v=>(v>0?'+':'')+v,formant:v=>v+'%',bright:v=>(v>0?'+':'')+v+'dB',gain:v=>v+'%',gate:v=>v==0?'オフ':v};
+const gateVal=v=>v==0?0:Math.pow(10,(-70+v)/20);
+function apply(){
+ for(const k of ['pitch','formant','bright','gain','gate']){$(k).value=S[k];$(k+'O').textContent=fmt[k](S[k])}
+ $('mon').checked=S.mon;$('proc').checked=S.proc;
+ if(node)node.port.postMessage({pitch:+S.pitch,formant:S.formant/100,gate:gateVal(+S.gate),bypass});
+ if(shelf)shelf.gain.value=+S.bright;
+ if(gainN)gainN.gain.value=S.gain/100;
+ save();
+}
+for(const k of ['pitch','formant','bright','gain','gate'])$(k).addEventListener('input',e=>{S[k]=+e.target.value;apply()});
+$('presets').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const p=presets[b.dataset.i];S.pitch=p[1];S.formant=p[2];apply()});
+$('bypass').onclick=()=>{bypass=!bypass;$('bypass').classList.toggle('on',bypass);apply()};
+async function listDevs(){
+ const ds=await navigator.mediaDevices.enumerateDevices();
+ const fill=(sel,kind,def)=>{const v=S[sel];$(sel).innerHTML=`<option value="">${def}</option>`+ds.filter(d=>d.kind===kind&&d.deviceId!=='default'&&d.deviceId!=='communications').map(d=>`<option value="${d.deviceId.replace(/"/g,'&quot;')}">${(d.label||'デバイス').replace(/[&<>]/g,'')}</option>`).join('');$(sel).value=v;if($(sel).value!==v)S[sel]=''};
+ fill('inDev','audioinput','既定のマイク');fill('outDev','audiooutput','既定のスピーカー');fill('monDev','audiooutput','既定のスピーカー');
+}
+async function setOut(){
+ if(!ctx)return;
+ try{if(ctx.setSinkId)await ctx.setSinkId(S.outDev||'')}catch(e){$('err').textContent='出力先を切り替えられませんでした：'+e.message}
+}
+async function setMon(){
+ if(!ctx)return;
+ if(!S.mon){if(monEl){monEl.pause();monEl.srcObject=null}return}
+ if(!monEl){monEl=new Audio();}
+ monEl.srcObject=msd.stream;
+ try{if(monEl.setSinkId)await monEl.setSinkId(S.monDev||'');await monEl.play()}catch(e){$('err').textContent='モニターを開始できませんでした：'+e.message}
+}
+async function openMic(){
+ if(stream)stream.getTracks().forEach(t=>t.stop());
+ stream=await navigator.mediaDevices.getUserMedia({audio:{deviceId:S.inDev?{exact:S.inDev}:undefined,echoCancellation:S.proc,noiseSuppression:S.proc,autoGainControl:S.proc,channelCount:1}});
+ if(src)src.disconnect();
+ src=ctx.createMediaStreamSource(stream);src.connect(hp);
+}
+async function start(){
+ $('err').textContent='';
+ try{
+  ctx=new AudioContext({latencyHint:'interactive',sampleRate:48000});
+  const code=$('wk').textContent;
+  try{await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code],{type:'application/javascript'})))}
+  catch(e1){await ctx.audioWorklet.addModule('data:application/javascript;charset=utf-8,'+encodeURIComponent(code))}
+  node=new AudioWorkletNode(ctx,'koe-processor',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
+  hp=new BiquadFilterNode(ctx,{type:'highpass',frequency:70});
+  shelf=new BiquadFilterNode(ctx,{type:'highshelf',frequency:3000});
+  gainN=new GainNode(ctx);ana=new AnalyserNode(ctx,{fftSize:1024});
+  msd=ctx.createMediaStreamDestination();
+  hp.connect(node).connect(shelf).connect(gainN);gainN.connect(ctx.destination);gainN.connect(msd);hp.connect(ana);
+  await openMic();await listDevs();await setOut();await setMon();
+  node.port.onmessage=e=>{const d=e.data;const lat=Math.round((d.latency+(ctx.baseLatency||0)+(ctx.outputLatency||0))*1000);$('stat').textContent=`動作中 ・ 遅延 約${lat}ms ・ 入力の高さ ${d.f0?Math.round(d.f0)+'Hz':'—'}`};
+  running=true;$('start').textContent='■ 停止';apply();meter();
+ }catch(e){$('err').textContent='開始できませんでした：'+(e.name==='NotAllowedError'?'マイクの使用を許可してください。':e.message);stop()}
+}
+function stop(){
+ running=false;if(stream)stream.getTracks().forEach(t=>t.stop());if(monEl){monEl.pause();monEl.srcObject=null}
+ if(ctx)ctx.close();ctx=node=src=stream=null;$('start').textContent='▶ 開始';$('stat').textContent='停止中';$('lv').style.width='0';
+}
+const buf=new Float32Array(1024);
+function meter(){if(!running)return;ana.getFloatTimeDomainData(buf);let s=0;for(const v of buf)s+=v*v;const db=10*Math.log10(s/buf.length+1e-10);$('lv').style.width=Math.max(0,Math.min(100,(db+60)/60*100))+'%';requestAnimationFrame(meter)}
+$('start').onclick=()=>running?stop():start();
+$('inDev').onchange=async e=>{S.inDev=e.target.value;save();if(running)try{await openMic()}catch(x){$('err').textContent=x.message}};
+$('outDev').onchange=e=>{S.outDev=e.target.value;save();setOut()};
+$('monDev').onchange=e=>{S.monDev=e.target.value;save();setMon()};
+$('mon').onchange=e=>{S.mon=e.target.checked;save();setMon()};
+$('proc').onchange=async e=>{S.proc=e.target.checked;save();if(running)try{await openMic()}catch(x){$('err').textContent=x.message}};
+navigator.mediaDevices&&navigator.mediaDevices.addEventListener('devicechange',()=>{if(running)listDevs()});
+apply();
+}
+</script></body></html>
