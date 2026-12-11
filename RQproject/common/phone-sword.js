@@ -13,6 +13,7 @@
 //              「角速度から予想した重力の動き」と「実際の重力の動き」を比べて、動いている間に自動で決める
 //   ・縦横 … 角速度を「上向きまわり（=横に振る）」と「水平軸まわり（=縦に振る）」に分ける（Wii と同じ）
 //   ・パリィ … 振りの一番強い所で切っ先が上に向かって動いていれば振り上げ（Bボタンなし）
+//              A（ガード）を押している間は斬りが出ないので、軽い振り上げで即パリィ（Wii の「B＋振り上げ」に当たる操作）
 //
 //  ブラウザでもNode（測定CSVでの検証）でも動くよう、DOM は使わない。
 // =====================================================================
@@ -23,6 +24,7 @@
     maxSw:2500, pre:120,           // 1回の振りの最長 ms（一回転は遅いので Wii より長め）/ 開始前に含める ms
     hitL:28, rearmL:14, rearmK:.5, rearmMs:80, cd:430,   // 斬る/パリィを決める強さ・次の判定を受け付ける条件
     parRate:3, parFall:3, parHold:110, parMax:450, parTipEnd:.6, pendMax:150, parRise:.35,   // パリィ: 山で切っ先が上がる速さ rad/s → 頂点後 parHold ms 下がらない
+    gHitL:14, gParRate:1.5, gParRise:.15,   // A（ガード）を押しながらのパリィ: 振りかぶりと間違える心配がないので、弱い山・小さな上がりでよく、頂点を待たずに出す
     // 技の種類（Wii の gyFinish と同じ考え方。値はスマホの測定から）
     minPk:330, rB:.30, rA:.30,
     spin:340, spinLong:300, spinDur:1.5, spinRatio:.5, spinL:18,   // 一回転: 横回り |∫| ≥ spin°（ゆっくり長く回した時は spinLong°）
@@ -135,7 +137,7 @@
           }
         }
       }
-      if (!S.par && S.armed && L >= P.hitL && ts - S.lastHit >= P.cd && !S.pend) S.pend = { ts, pk:L, rate, tip0:(S.tipHist && S.tipHist[0]) != null ? S.tipHist[0] : tip };
+      if (!S.par && S.armed && L >= (S.guard ? P.gHitL : P.hitL) && ts - S.lastHit >= P.cd && !S.pend) S.pend ={ ts, pk:L, rate, tip0:(S.tipHist && S.tipHist[0]) != null ? S.tipHist[0] : tip };
       if (S.pend){
         const q = S.pend;
         if (L > q.pk) q.pk = L;
@@ -143,11 +145,12 @@
         if (L < q.pk*.85 || ts - q.ts > P.pendMax){
           S.pend = null; S.armed = false; S.lowT = null; S.lastPk = q.pk;
           if (P.debug) ev.push({ t:'dbg', m:`山 L${q.pk.toFixed(0)} rate${q.rate.toFixed(1)} tip${q.tip0.toFixed(2)}→${tip.toFixed(2)}` });
-          if (q.rate >= P.parRate && tip - q.tip0 >= P.parRise && tip > -.6 && !S.guard) S.par = { ts, pk:q.pk, rate:q.rate, top:null };
-          else {
+          if (S.guard){   // A を押している間：斬りは出さない。切っ先が上がっていれば、その場でパリィ
             S.lastHit = ts;
-            if (!S.guard){ ev.push({ t:'attack', rate:q.rate, L:q.pk, tip }); if (S.sw) S.sw.hit = S.sw.hit || 'attack'; }
+            if (q.rate >= P.gParRate && tip - q.tip0 >= P.gParRise){ ev.push({ t:'parry', rate:q.rate, L:q.pk, tip, guard:true }); if (S.sw) S.sw.hit = 'parry'; }
           }
+          else if (q.rate >= P.parRate && tip - q.tip0 >= P.parRise && tip > -.6) S.par = { ts, pk:q.pk, rate:q.rate, top:null };
+          else { S.lastHit = ts; ev.push({ t:'attack', rate:q.rate, L:q.pk, tip }); if (S.sw) S.sw.hit = S.sw.hit || 'attack'; }
         }
       }
 
