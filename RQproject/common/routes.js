@@ -48,7 +48,7 @@
       bgm: 'sounds/battle.mp3',            // ロビーで流す曲（なしなら消す）
       // goggle:true … ゴーグルモードでも練習できる（sord_demo.html が common/goggle-game.js を読んでいる）
       practice: [
-        { id:'normal', jp:'練習', d:'ガード・パリィ・ソードスキルを順番に練習（Wiiリモコン）', goggle:true, url:'sord/sord_demo.html' },
+        { id:'normal', jp:'練習', d:'ガード・パリィ・ソードスキルを順番に練習（Wiiリモコン / スマホコントローラー）', goggle:true, url:'sord/sord_demo.html' },
       ],
       quests: [
         { id:'slime', jp:'巨大スライム討伐', ...SLIME,
