@@ -1278,9 +1278,9 @@ function reset(){
 function wiiOn(){ try { return !!wii.dev || ctl.mode === 'phone'; } catch (e){ return false; } }   // タイトル表示はWiiの準備より先に呼ばれるので
 function titleMsg(){
   const ph = (() => { try { return ctl.mode === 'phone'; } catch (e){ return false; } })();
-  setMsg([['GIANT SLIME RAID', '#ffd35a', 72], [ph ? 'スマホ: 振る=斬る / 振り上げ=パリィ / A=ガード / HOME=メニュー' : 'Wii: 振る=斬る / B+振り上げ=パリィ / A長押し=ガード', '#fff', 30],
+  setMsg([['GIANT SLIME RAID', '#ffd35a', 72], [ph ? 'スマホ: 振る=斬る / A=ガード / A+振り上げ=パリィ / HOME=メニュー' : 'Wii: 振る=斬る / B+振り上げ=パリィ / A長押し=ガード', '#fff', 30],
           ['紫に光る攻撃はパリィ不可 → ガードで防ぐ　A / D: 回避', '#c06bff', 28],
-          [ph ? '赤く光っている間に 振り上げ → 弾き返してスタン → 大ダメージ' : '赤く光っている間に B+振り上げ → 弾き返してスタン → 大ダメージ', '#fff', 28],
+          [ph ? '赤く光っている間に A+振り上げ → 弾き返してスタン → 大ダメージ' : '赤く光っている間に B+振り上げ → 弾き返してスタン → 大ダメージ', '#fff', 28],
           ['Wii: 縦→横=バーチカル / 突き / 縦横縦横 / 一回転 など（−:ジャイロ再調整）', '#ffd35a', 22],
           ['顔を動かして狙う　C:中心リセット　V:VR　F:視点操作ON/OFF　M:メニュー', '#7ae7ff', 24],
           [wiiOn() ? 'Ⓐ でスタート（Webカメラを使います）' : 'Wiiリモコン（右上の 🎮）かスマホコントローラーをつないで Ⓐ でスタート', '#7ae7ff', 34]]);
@@ -1327,7 +1327,9 @@ function swingHit(){
   }
 }
 // 赤く光っている間(予兆〜突進)に押せば、突進が当たる瞬間までパリィが有効（armed）
-function parry(){ if (P.parCd > 0 || P.par > 0 || P.armed || P.guard) return; P.par = .3; P.parAge = 0; P.parCd = .7; P.armed = (B.s === 'wind' || B.s === 'charge') && !B.unp; }
+// fromGuard: スマホの「A（ガード）を押しながら振り上げ」。ガード中でも出せる（パリィの間はガードが外れ、終われば A を押したままならガードに戻る）
+// Wii・マウスは今までどおりガード中は出ない（Wii は B＋振り上げ）
+function parry(fromGuard){ if (P.parCd > 0 || P.par > 0 || P.armed || (P.guard && !fromGuard)) return; P.par = .3; P.parAge = 0; P.parCd = .7; P.armed = (B.s === 'wind' || B.s === 'charge') && !B.unp; }
 function parried(){
   playPary(); const perfect = P.parAge < .45, at = rig.localToWorld(new THREE.Vector3(0, 0, -2.4));
   hitstop = perfect ? .22 : .14; shake = perfect ? .5 : .3; fovp = perfect ? 14 : 8; flash = perfect ? .8 : .4; flashM.material.color.set(0xfff2b0);
@@ -1654,7 +1656,7 @@ function wiiMsg(t){ $('wiiStat').textContent = t; }
 // ===== スマホコントローラー（手に持つスマホを剣にする）=====
 // PC中継（setup/hub.html）経由で、手に持つスマホ（setup/phone_ctrl.html）の {t:'pm'} センサー値 / {t:'pbtn'} ボタン が届く。
 // 判定は common/phone-sword.js。出来事（斬る / パリィ / 1回の振り / 斬鉄剣）を Wii と同じ attack / parry / skStroke / cast に流す。
-// ボタンは1つだけ使う：A＝ガード（押している間）。B は使わず、パリィは「振り上げ」の動きで判定する。HOME＝メニュー（開くとゲームは止まる）
+// ボタンは1つだけ使う：A＝ガード（押している間）。B は使わず、パリィは「A を押しながら振り上げ」（A なしの強い振り上げでも出る）。HOME＝メニュー（開くとゲームは止まる）
 // どちらで遊ぶか：URL の ?ctl=phone / ?ctl=wii か localStorage 'rq_ctl'。指定がなければ「スマホがつながっていて Wii がない」時にスマホ
 const phn = { on:false, ua:'', ps:null, a:false, aT:0, aMask:false, last:0, mode:'', modeT:0, flatT0:null, swingAt:0, menuWas:false };
 function phnNew(){ phn.ps = RQPhoneSword.create({ ios:/iP(hone|ad|od)/.test(phn.ua) }); }
@@ -1686,7 +1688,7 @@ function phoneFeed(m){
     if (e.t === 'dbg'){ dbg(e.m); continue; }
     if (!act) continue;
     if (e.t === 'attack'){ dbg(`📱 斬る（加速度${e.L.toFixed(0)}）`); attack(); }
-    else if (e.t === 'parry'){ dbg('📱 振り上げ → パリィ'); parry(); }
+    else if (e.t === 'parry'){ dbg(e.guard ? '📱 A＋振り上げ → パリィ' : '📱 振り上げ → パリィ'); parry(!!e.guard); }
     else if (e.t === 'stroke') phoneStroke(e.r);
     else if (e.t === 'zan'){ if (sk.on && sk.hid){ dbg('📱 切っ先を下に上下 → 斬鉄剣'); cast('zantetsu'); } }
     else if (e.t === 'exReady'){ if (hidOK()){ popCam('EXCALIBUR', '#ffe9a0', 1, 1); wiiRumble(120); dbg('★ 聖剣チャージ完了 → 振り下ろせ！'); } }
