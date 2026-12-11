@@ -141,7 +141,7 @@
     </details>
     <button id="skCal" style="margin-top:6px;width:100%">ジャイロ再キャリブ（−ボタンでも可）</button>
   </details>
-  <button id="mFree">🎯 フリー練習（自由に試す）</button><button id="mRestart">↻ この練習をやり直す</button><button id="mFirst">⏮ 最初の練習から</button><button id="mMain">⚔ 本番へ</button><button id="mTitle">⌂ タイトルへ</button>
+  <button id="mCal">⚔ 剣のキャリブレーション</button><button id="mFree">🎯 フリー練習（自由に試す）</button><button id="mRestart">↻ この練習をやり直す</button><button id="mFirst">⏮ 最初の練習から</button><button id="mMain">⚔ 本番へ</button><button id="mTitle">⌂ タイトルへ</button>
   <small style="color:#9fdcea">🖱 Wiiなしで試す: スペース=Ⓐ / P=＋ / 画面をドラッグ=斬る（クリック=突き・円を描く=回転）/ N=疑似ヌンチャク L=左の剣 K=両手同時</small>
   <small style="color:#9fdcea">🎮 HOME で開閉 / 十字キー↑↓で選ぶ → Ⓐで決定 / スライダーは←→ / M キーでも開閉</small></div>
 <div id="hCur"></div><div id="palmRing">✌</div>
@@ -954,6 +954,7 @@ $('mFirst').onclick = () => { toggleMenu(false); prGo(0); };
 $('mFree').onclick = () => { toggleMenu(false); prFree(); };
 $('mMain').onclick = () => location.href = RQ.url('lobby') + '#raid';   // 本番：ロビーの「レイドに出撃」を開いた状態へ
 $('mTitle').onclick = () => RQ.go('lobby');
+$('mCal').onclick = () => { toggleMenu(false); const st = state, fr = PR.free; if (st === 'calib') return; bgmStop(); prCal(() => { if (st === 'play'){ PR.free = fr; prStart(true); } else if (st === 'done') prDone(); else prGo(PR.i); }); };
 
 // ===== ゲーム状態 =====
 const keys = {}, mouse = { nx:0, ny:0 }, ray = new THREE.Raycaster(), tmp = new THREE.Vector3();
@@ -1005,8 +1006,10 @@ function swingHit(){
   }
 }
 // 赤く光っている間(予兆〜突進)に押せば、突進が当たる瞬間までパリィが有効（armed）
-function parry(){
-  if (P.parCd > 0 || P.par > 0 || P.armed || P.guard) return;
+// fromGuard: スマホの「A（ガード）を押しながら振り上げ」。ガード中でも出せる（パリィの間はガードが外れ、終われば A を押したままならガードに戻る）
+// Wii・マウスは今までどおりガード中は出ない（Wii は B＋振り上げ）
+function parry(fromGuard){
+  if (P.parCd > 0 || P.par > 0 || P.armed || (P.guard && !fromGuard)) return;
   P.par = .3; P.parAge = 0; P.parCd = .7;
   if ((B.s === 'wind' || B.s === 'charge') && !B.unp) parried();   // 床が赤い間（予兆中）でも突進中でも、決めた瞬間に弾き返す
 }
@@ -1284,10 +1287,10 @@ const wii = { dev:null, leds:1, a:false, b:false, aT:0, pA:false, pPlus:false, p
               mp:{ state:'off', ok:false, calibrated:false, zero:[8192, 8192, 8192], cal:null, calPct:0, up:null, upT:0, lastValid:0, sw:null, ring:[], to:0, wmag:0, wT:0 } };
 function wiiMsg(t){ const el = $('wiiStat'); el.textContent = t; clearTimeout(wiiMsg.to); if (t) wiiMsg.to = setTimeout(() => el.textContent = '', 4000); }   // 画面のお知らせは4秒で消す（詳しくはメニューのリモコンログ）
 // ===== スマホコントローラー（手に持つスマホを剣にする）＝ sord_slime.html と同じ仕組み =====
-// 練習モードでは：A＝ガード（長押し）＋説明画面のスタート / ＋＝スキップ / HOME＝メニュー / パリィは「振り上げ」（Bボタンなし）
+// 練習モードでは：A＝ガード（長押し）＋説明画面のスタート / ＋＝スキップ / HOME＝メニュー / パリィは「A＋振り上げ」（Bボタンなし）
 // PC中継（setup/hub.html）経由で、手に持つスマホ（setup/phone_ctrl.html）の {t:'pm'} センサー値 / {t:'pbtn'} ボタン が届く。
 // 判定は common/phone-sword.js。出来事（斬る / パリィ / 1回の振り / 斬鉄剣）を Wii と同じ attack / parry / skStroke / cast に流す。
-// ボタンは1つだけ使う：A＝ガード（押している間）。B は使わず、パリィは「振り上げ」の動きで判定する。HOME＝メニュー（開くとゲームは止まる）
+// ボタンは1つだけ使う：A＝ガード（押している間）。B は使わず、パリィは「A を押しながら振り上げ」（A なしの強い振り上げでも出る）。HOME＝メニュー（開くとゲームは止まる）
 // どちらで遊ぶか：URL の ?ctl=phone / ?ctl=wii か localStorage 'rq_ctl'。指定がなければ「スマホがつながっていて Wii がない」時にスマホ
 const phn = { on:false, ua:'', ps:null, a:false, aT:0, aMask:false, last:0, mode:'', modeT:0, flatT0:null, swingAt:0, menuWas:false };
 function phnNew(){ phn.ps = RQPhoneSword.create({ ios:/iP(hone|ad|od)/.test(phn.ua) }); }
@@ -1319,7 +1322,7 @@ function phoneFeed(m){
     if (e.t === 'dbg'){ dbg(e.m); continue; }
     if (!act) continue;
     if (e.t === 'attack'){ dbg(`📱 斬る（加速度${e.L.toFixed(0)}）`); attack(); }
-    else if (e.t === 'parry'){ dbg('📱 振り上げ → パリィ'); parry(); }
+    else if (e.t === 'parry'){ dbg(e.guard ? '📱 A＋振り上げ → パリィ' : '📱 振り上げ → パリィ'); parry(!!e.guard); }
     else if (e.t === 'stroke') phoneStroke(e.r);
     else if (e.t === 'zan'){ if (hidOK()){ dbg('📱 切っ先を下に上下 → 斬鉄剣'); cast('zantetsu'); } }
     else if (e.t === 'exReady'){ if (hidOK()){ popCam('EXCALIBUR', '#ffe9a0', 1, 1); wiiRumble(120); dbg('★ 聖剣チャージ完了 → 振り下ろせ！'); } }
@@ -2011,8 +2014,8 @@ const STAGES = [
     hint:'紫に光ったら Ⓐ長押しでガード',
     lines:['サンドバッグが紫に光ったら、パリィできない攻撃の合図。', 'Ⓐボタンを長押ししている間ガードになる。突進が当たる瞬間まで押し続けよう。'] },
   { id:'parry', title:'パリィの練習', goal:3, keys:['parry'], atk:'red', pic:'parry',
-    hint:'赤く光ったら Ⓑを押しながら振り上げ', phHint:'赤く光ったら スマホを素早く振り上げ',
-    phLines:['サンドバッグが赤く光ったら、スマホを下から上へ素早く振り上げる（ボタンは押さない）。', '床が赤くなったら、突進してくる途中でもいつでもOK。決めた瞬間に弾き返して反撃チャンス！'],
+    hint:'赤く光ったら Ⓑを押しながら振り上げ', phHint:'赤く光ったら Ⓐを押しながら振り上げ',
+    phLines:['サンドバッグが赤く光ったら、画面のⒶを押しながらスマホを振り上げる。', '床が赤くなったら、突進してくる途中でもいつでもOK。決めた瞬間に弾き返して反撃チャンス！'],
     lines:['サンドバッグが赤く光ったら、Ⓑボタンを押しながらリモコンを振り上げる。', '床が赤くなったら、突進してくる途中でもいつでもOK。決めた瞬間に弾き返して反撃チャンス！'] },
   { id:'vorpal', title:'ヴォーパルストライク', goal:3, keys:['vorpal'], gyro:true, pic:'thrust',
     hint:'リンゴをまっすぐ突き刺す（ねじらない）',
@@ -2043,7 +2046,7 @@ const DUAL_STAGES = [
 ];
 // フリー練習（全部終わった後。カウントなしで自由に試す → 満足したらメニューから本番へ）
 const FREE = { id:'free', title:'フリー練習', goal:1, keys:[], atk:'mix', hint:'自由に試そう　HOME → メニュー →「⚔ 本番へ」' };
-const PR = { i:0, n:0, by:{}, res:[], lock:0, clearAt:0, clearShown:false, camInit:false, sig:'', dual:false, free:false };
+const PR = { i:0, n:0, by:{}, res:[], lock:0, clearAt:0, clearShown:false, camInit:false, sig:'', dual:false, free:false, calFor:'', cal:null };
 const prSt = () => PR.free ? FREE : STAGES[Math.min(PR.i, STAGES.length - 1)];
 function prSetDual(){   // ヌンチャクを認識 → 二刀流の練習を最後に追加
   if (PR.dual) return; PR.dual = true; STAGES.push(...DUAL_STAGES);
@@ -2154,7 +2157,7 @@ function drawPic(x, kind, cx, cy){
 function prWarn(st){
   if (phoneOn()){   // スマホコントローラー：ジャイロはスマホに入っているので調整は要らない
     if (st.dual) return ['⚠ 二刀流は Wiiリモコン＋ヌンチャク専用です（＋でスキップ）', '#ff8a95'];
-    return ['📱 スマホ：Ⓐ（画面）長押し＝ガード / 振り上げ＝パリィ / HOME＝メニュー', '#9fdcea'];
+    return ['📱 スマホ：Ⓐ長押し＝ガード / Ⓐ＋振り上げ＝パリィ / HOME＝メニュー', '#9fdcea'];
   }
   if (!wii.dev && !wii.nun.fake) return [head.on ? '⚠ 未接続：PCで setup/hub.html を開き、PC中継で Wiiリモコン か スマホコントローラーをつないでください' : '⚠ Wiiリモコン未接続：右上の「🎮 Wii接続」から接続（スマホコントローラーは 🥽 の PC中継から）', '#ff8a95'];
   if (st.dual && !nunOn()) return ['⚠ ヌンチャクが認識されていません（挿し直す / メニューの「ヌンチャク併用モード」を確認）', '#ff8a95'];
@@ -2196,13 +2199,23 @@ const prSigOf = () => { const w = prWarn(prSt()); return (w ? w[0] : '') + '|' +
 
 // ---- 進行 ----
 function prGo(i){
+  prCalStop();
   PR.i = i; PR.n = 0; PR.by = {}; PR.free = false; if (i === 0) PR.res = [];
   sb.n = 0; sb.ready = false; sb.active = false; sbDraw(); mr.n = 0; mr.ready = false; mr.active = false; mrDraw();
   state = 'intro'; P.guard = false; anim = null; sk.st = 0; lane.visible = false; tgReset();
   PR.lock = performance.now() + 500;   // 直前のⒶ連打でいきなり始まらないように
   drawIntro(); prHud();
 }
-function prStart(){
+// 剣のキャリブレーション（スライムレイドと同じ窓：静止 → 完了 → 振って砕く。スマホは画面を上にして水平に持つ）
+// Wiiリモコン / スマホ それぞれで最初に練習を始める時に1回。メニューの「⚔ 剣のキャリブレーション」でもう一度できる
+function prCalStop(){ if (PR.cal){ try { PR.cal.stop(); } catch (e){} PR.cal = null; } if (state === 'calib') state = 'intro'; }
+function prCal(then){
+  if (typeof window.RQ_PRE_BATTLE !== 'function'){ then(); return; }
+  prCalStop(); state = 'calib'; setMsg(null); prHud(); P.guard = false; anim = null; sk.st = 0;
+  PR.cal = window.RQ_PRE_BATTLE(() => { PR.cal = null; PR.calFor = ctl.mode; then(); });
+}
+function prStart(force){
+  if (!force && PR.calFor !== ctl.mode && (wii.dev || phoneOn())){ const fr = PR.free; prCal(() => { PR.free = fr; prStart(true); }); return; }
   if (!PR.camInit){   // 最初の1回だけ背景カメラを起動
     PR.camInit = true;
     (async () => { if (!camStream && (tp || bgMode === 'cam')) await openCam(camSel.value || null); applyBg(); })();   // 顔認識は使わない
@@ -2937,6 +2950,7 @@ setView(false);   // 一人称固定（スライムと同じ）
 prGo(0);
 setCtl();
 </script>
+<script src="../common/sword-calib.js"></script>  <!-- 剣のキャリブレーション窓（スライムレイドと共通）-->
 <script src="../common/goggle-lens.js"></script>   <!-- ゴーグルの円の窓 -->
 <script src="../common/goggle-menu.js"></script>   <!-- ゴーグル中のメニュー（Wii の HOME）・ログ表示の設定 -->
 <script src="../common/goggle-game.js"></script>   <!-- goggle.html の中で開かれた時だけ、自動でゴーグル表示へ -->
