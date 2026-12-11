@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>RQ スマホコントローラー</title>
 <style>
-  html,body{margin:0;height:100%;background:#0a1110;color:#e8fbff;font:15px sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+  html,body{margin:0;height:100%;background:#0a1110;color:#e8fbff;font:15px sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+  #pad *,#play *{touch-action:none}
   main{max-width:520px;margin:0 auto;padding:12px;box-sizing:border-box;min-height:100%;display:flex;flex-direction:column;gap:10px}
   h1{font-size:18px;color:#7ae7ff;margin:2px 0}
   section{border:1px solid #7ae7ff44;border-radius:10px;padding:10px 12px;background:#061418}
@@ -69,7 +70,7 @@
   <small>スマホを縦に持ってWiiリモコンのように使います（Bは右端の縦長ボタン）。画面は点けたままに（自動で消えないようにしています）。iPhone は「接続」を押した時にモーションセンサーの許可が出ます。<br>
   剣士で戦っている間は、画面が「上の横長＝HOME（メニュー）／残り全部＝A（ガード）」に切り替わります。メニューを開くと元の画面に戻ります。</small>
 </main>
-<div id="play"><div id="pH">⌂ HOME（メニュー）</div><div id="pA"><div>A<small>押している間ガード<br>振る＝斬る ／ 振り上げ＝パリィ</small></div></div></div>
+<div id="play"><div id="pH">⌂ HOME（メニュー）</div><div id="pA"><div>A<small>押している間ガード<br>押しながら振り上げ＝パリィ ／ 離して振る＝斬る</small></div></div></div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -175,7 +176,23 @@ function setMode(v){
 })();
 // 長押しメニュー・選択・ダブルタップ拡大を止める
 for (const el of ['pad', 'play']) for (const ev of ['contextmenu', 'selectstart', 'dblclick']) $(el).addEventListener(ev, e => e.preventDefault());
-document.addEventListener('touchmove', e => { if (e.target.closest && e.target.closest('#pad, #play')) e.preventDefault(); }, { passive:false });
+// ===== iPhone（Safari）で画面が拡大されるのを止める =====
+// iOS Safari は viewport の user-scalable=no / maximum-scale を無視するので、
+// 「素早い連打＝ダブルタップ拡大」「同時押しの指が動く＝ピンチ拡大」を JS で止める必要がある
+const inCtrl = e => e.target && e.target.closest && e.target.closest('#pad, #play');
+// ピンチ拡大（Safari 独自の gesture イベント）はページ全体で止める
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => e.preventDefault(), { passive:false });
+// 操作面の上ではタッチの既定動作（スクロール・拡大・ダブルタップ拡大）を全部止める
+// （ボタンは pointer イベントで動いているので、touch の既定動作を止めても押せる）
+for (const ev of ['touchstart', 'touchmove', 'touchend']) document.addEventListener(ev, e => { if (inCtrl(e)) e.preventDefault(); }, { passive:false });
+// 操作面の外でも「2本指で動かす」「0.35秒以内にもう一度タップ」は拡大になるので止める（入力欄は除く）
+let lastTouchEnd = 0;
+document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive:false });
+document.addEventListener('touchend', e => {
+  const now = Date.now();
+  if (now - lastTouchEnd < 350 && !(e.target.closest && e.target.closest('input'))) e.preventDefault();
+  lastTouchEnd = now;
+}, { passive:false });
 
 // ================= PeerJS（PCの hub へ「コントローラー」として接続）=================
 let peer = null, conn = null, seq = 0, lastSend = 0, modeT = 0;
