@@ -44,8 +44,14 @@
   #pH{flex:0 0 16%;display:grid;place-items:center;font:bold 26px sans-serif;color:#9fdcea;background:#10262b;border-bottom:2px solid #7ae7ff55;touch-action:none;-webkit-tap-highlight-color:transparent}
   #pH.on{background:#5fe07a;color:#062}
   #pA{flex:1;display:grid;place-items:center;font:bold 120px sans-serif;color:#3a5a60;background:radial-gradient(circle at 50% 55%,#173a40,#0a1110 70%);touch-action:none;-webkit-tap-highlight-color:transparent}
+  /* ガンナーの時だけ（ゲームから {t:'mode', v:'play', lay:'gun'}）：HOME と A の間に武器切り替え（◀ / ▶）*/
+  #pW{flex:0 0 15%;display:none;gap:3px;background:#0a1110;border-bottom:2px solid #7ae7ff55;touch-action:none}
+  body.gun #pW{display:flex}
+  #pW>div{flex:1;display:grid;place-items:center;font:bold 24px sans-serif;color:#ffd35a;background:#232b18;touch-action:none;-webkit-tap-highlight-color:transparent}
+  #pW>div.on{background:#5fe07a;color:#062}
   #pA>div{text-align:center;line-height:1}
   #pA small{display:block;font:15px sans-serif;color:#5f8a92;text-align:center;margin-top:14px;padding:0 12px}
+  #pA small.gun, body.gun #pA small.sw{display:none} body.gun #pA small.gun{display:block}
   #pA.on{background:radial-gradient(circle at 50% 55%,#5fe07a,#1f6b34 75%);color:#062}
 </style>
 </head>
@@ -70,7 +76,7 @@
   <small>スマホを縦に持ってWiiリモコンのように使います（Bは右端の縦長ボタン）。画面は点けたままに（自動で消えないようにしています）。iPhone は「接続」を押した時にモーションセンサーの許可が出ます。<br>
   剣士で戦っている間は、画面が「上の横長＝HOME（メニュー）／残り全部＝A（ガード）」に切り替わります。メニューを開くと元の画面に戻ります。</small>
 </main>
-<div id="play"><div id="pH">⌂ HOME（メニュー）</div><div id="pA"><div>A<small>押している間ガード<br>押しながら振り上げ＝パリィ ／ 離して振る＝斬る</small></div></div></div>
+<div id="play"><div id="pH">⌂ HOME（メニュー）</div><div id="pW"><div id="pWL">◀ 武器</div><div id="pWR">武器 ▶</div></div><div id="pA"><div>A<small class="sw">押している間ガード<br>押しながら振り上げ＝パリィ ／ 離して振る＝斬る</small><small class="gun">タップ＝撃つ ／ 長押し＝ガード<br>押しながら振り上げ＝パリィ<br>縦に立てる＝リロード</small></div></div></div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -145,15 +151,17 @@ function bindBtn(el, k){
   el.addEventListener('pointerenter', e => { if (e.buttons){ ps.add(e.pointerId); upd(); } });   // 指を滑らせて入っても押せる
 }
 bindBtn($('bA'), 'a'); bindBtn($('bB'), 'b'); bindBtn($('bM'), 'minus'); bindBtn($('bH'), 'home'); bindBtn($('bP'), 'plus');
-bindBtn($('pA'), 'a'); bindBtn($('pH'), 'home');
-// 画面の切り替え（ゲームから {t:'mode', v:'play' | 'full'}）。切り替えた瞬間は全部のボタンを離したことにする
-let mode = 'full';
-function setMode(v){
-  v = v === 'play' ? 'play' : 'full'; if (v === mode) return; mode = v;
+bindBtn($('pA'), 'a'); bindBtn($('pH'), 'home'); bindBtn($('pWL'), 'left'); bindBtn($('pWR'), 'right');
+// 画面の切り替え（ゲームから {t:'mode', v:'play' | 'full', lay:'gun'}）。切り替えた瞬間は全部のボタンを離したことにする
+// lay:'gun' … ガンナー：戦闘の画面に武器切り替え（◀＝十字の左 / ▶＝十字の右）を足す
+let mode = 'full', lay = '';
+function setMode(v, l){
+  v = v === 'play' ? 'play' : 'full'; l = v === 'play' && l === 'gun' ? 'gun' : '';
+  if (v === mode && l === lay) return; mode = v; lay = l;
   for (const k in btn) if (btn[k]) setBtn(k, false);
-  document.querySelectorAll('.bt.on, .arm.on, #pA.on, #pH.on').forEach(e => e.classList.remove('on'));
-  document.body.classList.toggle('play', v === 'play');
-  log('画面: ' + (v === 'play' ? '戦闘（HOME / A）' : '通常'));
+  document.querySelectorAll('.bt.on, .arm.on, #pA.on, #pH.on, #pW .on').forEach(e => e.classList.remove('on'));
+  document.body.classList.toggle('play', v === 'play'); document.body.classList.toggle('gun', l === 'gun');
+  log('画面: ' + (v === 'play' ? (l === 'gun' ? '戦闘（HOME / 武器 / A）' : '戦闘（HOME / A）') : '通常'));
 }
 // 十字キー：指の位置で方向を決める（指を滑らせて方向を変えられる。斜めも可）
 (function(){
@@ -220,7 +228,7 @@ function connect(code){
       if (!m) return;
       if (m.t === 'vib' && navigator.vibrate) navigator.vibrate(m.ms || 40);
       else if (m.t === 'ping') send({ t:'pong', ts:m.ts });
-      else if (m.t === 'mode'){ setMode(m.v); modeT = performance.now(); }
+      else if (m.t === 'mode'){ setMode(m.v, m.lay); modeT = performance.now(); }
     });
     c.on('close', () => { st('peerSt', '⚠ PCとの接続が切れました', 'ng'); log('connection closed'); setMode('full'); });
     c.on('error', e => { st('peerSt', '❌ 通信エラー ' + (e.type || e.message), 'ng'); });
