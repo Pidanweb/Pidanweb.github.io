@@ -590,6 +590,16 @@ if (GOG){
       if (JOB.on){ if (m.down && m.button === 0) jobDecide(); else if (m.down && m.button === 2) jobBack(); }
       else if (m.button === 0){ if (m.down) holdStart(); else holdEnd(); }
     } else if (m.t === 'wheel' && JOB.on) jobSel(JOB.sel + (m.dy > 0 ? 1 : -1));
+    // 手に持つスマホ（setup/phone_ctrl.html）のボタン {t:'pbtn', k, v}：
+    // タイトルは A を押している間＝Ⓐ（聞き取り）、ジョブ選択は 十字＝選ぶ / A＝決定 / B＝戻る
+    else if (m.t === 'pbtn'){
+      if (JOB.on){
+        if (!m.v) return;   // 押した瞬間だけ
+        if (m.k === 'a') jobDecide(); else if (m.k === 'b') jobBack();
+        else if (m.k === 'up' || m.k === 'left') jobSel(JOB.sel - 1);
+        else if (m.k === 'down' || m.k === 'right') jobSel(JOB.sel + 1);
+      } else if (m.k === 'a'){ if (m.v) holdStart(); else holdEnd(); }
+    }
   };
   setTimeout(micChip, 1200);
   $('bWii').hidden = true;
