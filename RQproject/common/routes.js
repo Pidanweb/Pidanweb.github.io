@@ -46,7 +46,10 @@
     sword: {
       jp:'剣士', en:'SWORDSMAN', ok:true,
       bgm: 'sounds/battle.mp3',            // ロビーで流す曲（なしなら消す）
-      practice: 'sord/sord_demo.html',
+      // goggle:true … ゴーグルモードでも練習できる（sord_demo.html が common/goggle-game.js を読んでいる）
+      practice: [
+        { id:'normal', jp:'練習', d:'ガード・パリィ・ソードスキルを順番に練習（Wiiリモコン）', goggle:true, url:'sord/sord_demo.html' },
+      ],
       quests: [
         { id:'slime', jp:'巨大スライム討伐', ...SLIME,
           view:'一人称', device:'スマホ ＋ Wiiリモコン', goggle:true, url:'sord/sord_slime.html' },
