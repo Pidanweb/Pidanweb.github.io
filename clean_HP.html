@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RADIQLE PROJECT 企画紹介</title>
+<style>
+  body { font-family: "Hiragino Sans", "Meiryo", sans-serif; max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; line-height: 1.8; color: #222; }
+  h1 { font-size: 28px; margin-bottom: 4px; }
+  h2 { font-size: 20px; margin-top: 40px; border-left: 4px solid #1a9fb0; padding-left: 10px; }
+  h3 { font-size: 16px; margin-bottom: 4px; }
+  .lead { color: #444; }
+  .video { max-width: 560px; aspect-ratio: 16/9; margin: 12px 0; }
+  .video iframe { width: 100%; height: 100%; border: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+  th, td { border: 1px solid #ccc; padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: #f2f5f7; width: 32%; }
+  .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0; }
+  .flow span { border: 1px solid #1a9fb0; border-radius: 6px; padding: 4px 10px; background: #f2fbfc; }
+  .flow b { color: #1a9fb0; }
+  .red { color: #d23c3c; font-weight: bold; }
+  .purple { color: #8346b8; font-weight: bold; }
+  small { color: #666; }
+</style>
+</head>
+<body>
+
+<h1>RADIQLE PROJECT</h1>
+<p class="lead">スマホとWiiリモコンで、現実の部屋を戦場にするAR剣戟アクション<br>
+個人開発（企画・ゲームデザイン・開発・公開）</p>
+
+<h2>実際にやってみた</h2>
+<div class="video">
+  <iframe src="https://www.youtube.com/embed/89X2id_kHag" title="RADIQLE プレイ動画" allowfullscreen></iframe>
+</div>
+<p>屋外で遊んだときの様子です。ARが正しく動いていることを確認しました。<br>
+使ったもの：Wiiリモコン、スマホ、PC、USBカメラ2台（三脚つき）</p>
+
+<h2>01 作ろうと思ったきっかけ</h2>
+<p>アニメに出てくるような「体を動かして戦うARゲーム」を、本当に遊んでみたいと思ったのが始まりです。誰かが作るのを待つより、手に入る機材だけで自分で作ってみることにしました。</p>
+<p>最初はVRゴーグルやARゴーグルを考えましたが、</p>
+<div class="flow">
+  <span>VRゴーグル<br><small>外で使いにくい</small></span><b>→</b>
+  <span>ARゴーグル<br><small>有線は動きにくい・無線は遅れる</small></span><b>→</b>
+  <span>スマホAR<br><small>誰でも持っていて、自由に動ける</small></span>
+</div>
+<p>と試した結果、スマホでARにする形に決めました。</p>
+
+<h2>02 いろいろな仕組みを組み合わせた</h2>
+<p>これまで体験して「いいな」と思ったものの仕組みを分析して、1つのゲームに組み合わせています。</p>
+<table>
+  <tr><th>ARグラスの仕組み</th><td>現実の部屋に敵を映し出す。スマホのカメラ映像の上に敵を重ねて表示しています。</td></tr>
+  <tr><th>Wiiリモコンの仕組み</th><td>振った向きや速さの数値から、斬る・防ぐなどの動きを判定しています。ボタンではなく、腕を振って戦えます。</td></tr>
+  <tr><th>VRChatの仕組み</th><td>カメラで体の骨格を読み取り、自分の体にアバターを重ねて表示します。</td></tr>
+  <tr><th>スマホゲームの仕組み</th><td>攻撃の種類を色で知らせるルール（下の03）を取り入れました。</td></tr>
+</table>
+<p>PCを中心にして、Wiiリモコンとカメラの情報をまとめ、スマホに送っています。</p>
+<div class="flow">
+  <span>Wiiリモコン</span><b>→</b><span>PC</span><b>→</b><span>スマホ（AR画面）</span>
+</div>
+<div class="flow">
+  <span>USBカメラ</span><b>→</b><span>PC</span><b>→</b><span>スマホ（自分の位置）</span>
+</div>
+
+<h2>03 ボス戦のルール</h2>
+<h3><span class="red">赤</span>は弾け。<span class="purple">紫</span>は受け止めろ。</h3>
+<table>
+  <tr><th><span class="red">赤い攻撃</span></th><td>Bボタンを押しながら振り上げると「パリィ（弾く）」。成功するとボスが止まって、大ダメージのチャンス。ガードでも防げます。</td></tr>
+  <tr><th><span class="purple">紫の攻撃</span></th><td>弾けないので、Aボタン長押しのガードで受け止めるしかありません。</td></tr>
+</table>
+<p><b>なぜ色で分けたか</b><br>
+剣を振りながらだと、画面の文字を読む余裕はほとんどありません。色だけなら、一瞬で判断できます。<br>
+赤は「安全にガードするか、狙ってパリィするか」を自分で選べるようにしました。紫は弾けないので、何でも振り上げればいいわけではなく、攻撃をよく見ることが上達につながります。</p>
+
+<p><b>だんだん強くなるボス</b></p>
+<table>
+  <tr><th>ボスHP 100%〜60%</th><td>通常</td></tr>
+  <tr><th>60%〜30%</th><td>攻撃が激しくなる（RAGE 1）</td></tr>
+  <tr><th>30%〜0%</th><td>さらに激しくなる（RAGE 2）。そのかわり、特定の大技が一撃必殺になる</td></tr>
+</table>
+<p>同じ攻撃がずっと続くと作業っぽくなるので、後半ほど緊張感が上がり、最後に逆転のチャンスがあるようにしました。</p>
+
+<h2>04 苦労したところ</h2>
+<h3>WiiリモコンがPCにつながらない</h3>
+<p>最新のWindowsでは、キーボードで打てないPINを求められて接続できませんでした。古い規格のBluetoothドングルを用意し、昔の接続用プログラムをPythonで直して、やっとつながりました。</p>
+<h3>スマホだけだと自分の位置が分からない</h3>
+<p>PCにつないだカメラで立ち位置を読み取り、数字にしてスマホに送ることで、実際に動いて攻撃を避けられるようにしました。</p>
+
+<h2>05 これからやりたいこと</h2>
+<p><b>離れた人との対戦モード</b><br>
+今、アバターを重ねるために体の骨格を読み取っています。この骨格の数字を相手に送れば、映像を送らなくても、相手の部屋に自分のアバターを出して対戦できると考えています。</p>
+<p>ほかにも、魔法使い・ガンナーのジョブや、何人かで一緒にボスと戦う協力プレイを作っています。</p>
+
+<h2>制作について</h2>
+<p>使ったもの：HTML / JavaScript / Python、three.js（3D表示）、MediaPipe（体・手・顔の認識）、PeerJS（P2P通信）、WebHID（Wiiリモコン接続）</p>
+<p>企画、ゲームのルール、画面の構成、動作確認と調整は自分で行いました。プログラムの実装には、生成AIを補助的に使っています。</p>
+
+<p><small>※ Wii は任天堂の商標です。本作は任天堂とは関係ありません。</small></p>
+
+</body>
+</html>
