@@ -113,10 +113,12 @@
 <script src="../common/routes.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="../common/phone-sword.js"></script>   <!-- スマホコントローラーの振り上げ（パリィ）・サーベルの振りの判定（本体より先に読む）-->
 <script>
 // ===== GIANT SLIME RAID : GUNNER =====
 // Wii: B=射撃・攻撃 / A長押し=ガード / 振り上げ=パリィ(ボタン不要) / 十字=武器切替(↑ハンドガン ←P90 →スナイパー ↓ビームサーベル) / 1=グレネード 2=時限地雷 +=回り込み弾 / −=照準中心リセット
 // マウス: 左=攻撃 / 右=パリィ / Space=ガード / 矢印・1〜4=武器切替 / G,F,Q,E=サブ武器 / A,D=回避 / V:VR / T:視点 / C:顔の中心リセット
+// スマホ（setup/phone_ctrl.html・PC中継経由）: A タップ=撃つ（P90は数発まとめて）/ A長押し=ガード / A+振り上げ=パリィ / 縦に立てる=リロード（黄色でA）/ ◀▶=武器切替 / HOME=メニュー
 const FONT = '"Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif';
 const vid = document.getElementById('v');
 const renderer = new THREE.WebGLRenderer({ antialias:true });
@@ -826,6 +828,7 @@ function titleMsg(){
           ['紫に光る攻撃はパリィ不可 → ガードで防ぐ', '#c06bff', 26],
           ['1 グレネード　2 時限地雷　+ 回り込み弾', '#9fe870', 24],
           ['マウス: 左=攻撃 R=リロード 右=パリィ Space=ガード 矢印=武器 A/D=回避', '#7ae7ff', 22],
+          ['スマホ: A=撃つ 長押し=ガード A+振り上げ=パリィ 縦=リロード ◀▶=武器', '#7ae7ff', 22],
           ['照準の方式（自動 / Wiiジャイロ / 視線）は 📷カメラ設定で変更　V:VR　T:視点　M:メニュー', '#7ae7ff', 22],
           ['クリック / A・B でスタート（Webカメラを使います）', '#7ae7ff', 30]]);
 }
@@ -931,7 +934,7 @@ function shoot(){
   if (P.fireCd > 0 || P.rl || !canAct()) return;
   if (P.ammo <= 0){   // 弾切れ：空撃ち
     P.fireCd = .2; mgStop(true); sndKara(); wiiPattern([25, 60, 25]);
-    if (performance.now() > P.hintT){ P.hintT = performance.now() + 1500; popCam(ctl.mode === 'wii' ? '弾切れ！ 縦に立ててリロード' : '弾切れ！ R でリロード', '#ff4d5e', .7, 1); }
+    if (performance.now() > P.hintT){ P.hintT = performance.now() + 1500; popCam(ctl.mode !== 'mouse' ? '弾切れ！ 縦に立ててリロード' : '弾切れ！ R でリロード', '#ff4d5e', .7, 1); }
     if (ctl.mode === 'mouse' && P.wp === 'sr') startReload();
     return;
   }
@@ -1237,7 +1240,8 @@ let skS = null, skStr = '';
 showWeapon();   // 起動時はハンドガンだけ表示
 function hudSkills(){
   const f = v => v > 0 ? Math.ceil(v) + 's' : 'OK', wii_ = ctl.mode === 'wii';
-  const sub = wii_ ? `1グレネード ${f(P.cdG)}　2地雷 ${f(P.cdM)}　+回り込み ${f(P.cdC)}` : `Gグレネード ${f(P.cdG)}　F地雷 ${f(P.cdM)}　Q/E回り込み ${f(P.cdC)}`;
+  const sub = ctl.mode === 'phone' ? '◀▶ 武器切替　A長押し ガード　A+振り上げ パリィ'   // スマホはサブ武器のボタンがない
+            : wii_ ? `1グレネード ${f(P.cdG)}　2地雷 ${f(P.cdM)}　+回り込み ${f(P.cdC)}` : `Gグレネード ${f(P.cdG)}　F地雷 ${f(P.cdM)}　Q/E回り込み ${f(P.cdC)}`;
   let am = '';
   if (curW().mag) am = P.rl ? 'RELOAD' : `${P.ammo}/${curW().mag}`; else am = 'SABER';
   const s = P.wp + '|' + sub + '|' + am;
@@ -1285,10 +1289,10 @@ function hudAmmo(){
   amBar.visible = amBarBack.visible = mg > MAG;
   if (amBar.visible){ amBar.scale.x = Math.max(.001, P.ammo/mg); amBar.material.color.setHex(P.power > 0 ? 0xffd35a : 0x7affc8); }
   rlG.visible = !!P.rl && state === 'play'; if (!P.rl) return;
-  const k = Math.min(1, P.rl.t/curW().rl), paused = ctl.mode === 'wii' && !wii.vert;
+  const k = Math.min(1, P.rl.t/curW().rl), paused = ctl.mode !== 'mouse' && !vertNow();
   rlFill.scale.x = Math.max(.001, k); rlMark.position.x = -rlW/2 + rlW*k;
   rlFill.material.color.setHex(P.rl.jam ? 0xff4d5e : paused ? 0x556070 : 0x7ae7ff); rlZone.material.opacity = P.rl.jam ? .2 : .8;
-  const hs = P.rl.jam ? 'ジャム… 待って' : paused ? '縦に立てて！' : ctl.mode === 'wii' ? '黄色の所で B' : '黄色の所でクリック';
+  const hs = P.rl.jam ? 'ジャム… 待って' : paused ? '縦に立てて！' : ctl.mode === 'wii' ? '黄色の所で B' : ctl.mode === 'phone' ? '黄色の所で A' : '黄色の所でクリック';
   if (hs !== rlHintStr){
     rlHintStr = hs; if (rlHint){ rlG.remove(rlHint); rlHint.material.map.dispose(); rlHint.material.dispose(); }
     rlHint = mkSprite(hs, '#ffd35a', .2); rlHint.position.y = -.22; rlG.add(rlHint);
@@ -1296,26 +1300,27 @@ function hudAmmo(){
 }
 
 function update(dt){
+  phoneTick();
   if (hitstop > 0){ hitstop -= dt; dt *= .05; }
   shake *= Math.pow(.002, dt); fovp *= Math.pow(.001, dt); flash = Math.max(0, flash - dt*2.5);
   flashM.material.opacity = flash;
   const playing = state === 'play' && !menuOn;
   if (playing){
     const mv = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
-    const gIn = ctl.mode === 'mouse' ? !!(keys[' '] || keys.shift) : wii.b;   // ガード: Wii B長押し / Space
+    const gIn = ctl.mode === 'mouse' ? !!(keys[' '] || keys.shift) : ctl.mode === 'phone' ? phoneGuard() : wii.b;   // ガード: Wii A長押し / Space / スマホ A長押し
     P.guard = gIn && P.par <= 0 && !P.armed;
     P.x = Math.max(-3.2, Math.min(3.2, P.x + mv*(P.par > 0 || P.guard ? 3 : 6)*dt));
     { const rx = relayPos(); if (rx !== null && !mv) P.x += (Math.max(-3.2, Math.min(3.2, rx*relay.gain)) - P.x)*Math.min(1, dt*12); }   // PCカメラの実際の立ち位置
     for (const k of ['counter', 'inv', 'parCd', 'fireCd', 'cdG', 'cdM', 'cdC', 'swCd']) P[k] -= dt;
     P.snT += dt;
     // P90：押しっぱなしで連射
-    const autoOn = curW().auto && !P.rl && P.ammo > 0 && (ctl.mode === 'mouse' ? mdn.on : wii.a);
+    const autoOn = curW().auto && !P.rl && P.ammo > 0 && (ctl.mode === 'mouse' ? mdn.on : ctl.mode === 'phone' ? performance.now() < phn.burstT : wii.a);   // スマホは A タップで数発まとめて
     if (autoOn) shoot(); else mgStop(true);   // 引き金を離したら連射音を止める
     if (P.par > 0 || P.armed) P.parAge += dt;
     if (P.par > 0) P.par -= dt;
     // リロード：Wiiは縦向きを0.25秒保つと開始、縦向きの間だけ進む
-    P.vt = ctl.mode === 'wii' && wii.vert && curW().mag ? P.vt + dt : 0;
-    if (P.rl){ if (ctl.mode === 'mouse' || wii.vert){ P.rl.t += dt*(P.rl.jam ? .5 : 1); if (P.rl.t >= curW().rl) finishReload(false); } }
+    P.vt = ctl.mode !== 'mouse' && vertNow() && curW().mag ? P.vt + dt : 0;
+    if (P.rl){ if (ctl.mode === 'mouse' || vertNow()){ P.rl.t += dt*(P.rl.jam ? .5 : 1); if (P.rl.t >= curW().rl) finishReload(false); } }
     else if (P.vt > .25 && P.ammo < curW().mag) startReload();
     bossAI(dt);
   } else if (state === 'title'){ B.z += (HOVER - B.z)*Math.min(1, dt*2); B.s = 'enter'; }
@@ -1389,7 +1394,7 @@ function setMouse(e){
 }
 addEventListener('mousemove', setMouse);
 // ===== 操作切替（マウス / Wiiリモコン）=====
-const ctl = { mode:'mouse' }, mdn = { on:false };
+const ctl = { mode:'mouse', base:'mouse' }, mdn = { on:false };   // base: マウス / Wii（スマホコントローラーが切れたらここへ戻る）
 const wii = { dev:null, leds:1, a:false, b:false, aBlock:false, pA:false, pB:false,   // a=射撃ボタン(B)押下中 / b=ガードボタン(A)押下中
               pPlus:false, pHome:false, pMinus:false, pPad:0,
               gx:0, gy:0, gz:1, gok:false, vert:false, lastSw:0, lastNeg:-1e9, th:2.2, rt:0, modeT:0,
@@ -1400,15 +1405,17 @@ const wii = { dev:null, leds:1, a:false, b:false, aBlock:false, pA:false, pB:fal
 const WVID = 0x057e, WPIDS = [0x0306, 0x0330];
 function wiiMsg(t){ $('wiiStat').textContent = t; }
 function setCtl(m){
-  ctl.mode = m; mdn.on = false; wii.a = wii.b = false;
-  const t = m === 'wii' ? '🎮 Wiiリモコン' : '🖱 マウス';
+  if (m) ctl.base = m;
+  m = usePhone() ? 'phone' : ctl.base;   // スマホコントローラーがつながっていて Wii がなければスマホ（?ctl=wii / ?ctl=phone で指定もできる）
+  ctl.mode = m; mdn.on = false; wii.a = wii.b = false; phn.a = false; phn.burstT = 0;
+  const t = m === 'phone' ? '📱 スマホ' : m === 'wii' ? '🎮 Wiiリモコン' : '🖱 マウス';
   $('ctrlBtn').textContent = t; $('mCtrl').textContent = '操作: ' + t;
   if (m === 'mouse' && !wii.dev) wiiMsg('');
 }
 const wsend = async (id, bytes) => { if (!wii.dev) return; try { await wii.dev.sendReport(id, new Uint8Array(bytes)); } catch (e){} };
 const wLed = (r = 0) => wsend(0x11, [(wii.leds << 4) | r]);
 // 振動はON/OFFしかないので、[ON,OFF,ON,...](ms) のパルス列で使い分ける
-function wiiPattern(seq){ if (!wii.dev) return; clearTimeout(wii.rt); let i = 0; const step = () => { if (i >= seq.length){ wLed(0); return; } wLed(i % 2 ? 0 : 1); wii.rt = setTimeout(step, seq[i++]); }; step(); }
+function wiiPattern(seq){ if (ctl.mode === 'phone'){ phoneSend({ t:'vib', ms:seq[0] }); return; } if (!wii.dev) return; clearTimeout(wii.rt); let i = 0; const step = () => { if (i >= seq.length){ wLed(0); return; } wLed(i % 2 ? 0 : 1); wii.rt = setTimeout(step, seq[i++]); }; step(); }
 const wiiRumble = ms => wiiPattern([ms]);
 // ガンナーはジャイロ不要なので、ボタン+加速度(0x31)レポートだけを使う
 async function openWii(d){
@@ -1574,6 +1581,67 @@ for (const [k, i, l, f] of [['thrustA', 'skTA', 'skTAV', v => v.toFixed(1)], ['h
 if ('hid' in navigator){
   navigator.hid.getDevices().then(l => { const d = l.find(x => x.vendorId === WVID && WPIDS.includes(x.productId)); if (d) openWii(d).catch(() => {}); });
   navigator.hid.addEventListener('disconnect', e => { if (e.device === wii.dev){ wii.dev = null; setCtl('mouse'); wiiMsg('🎮 Wiiリモコンが切断されました'); } });
+}
+// ===== 📱 スマホコントローラー（setup/phone_ctrl.html → PC中継 → ここ）=====
+// 届くもの: {t:'pm'} センサーの値（約60回/秒）/ {t:'pbtn', k, v} ボタン / {t:'ctrl', on, ua} つながった・切れた
+// A タップ＝撃つ（P90 は PH_BURST ms 連射）/ A を PH_GUARD ms 押し続ける＝ガード / A を押しながら振り上げ＝パリィ（判定は common/phone-sword.js）
+// 縦に立てる＝リロード（Wii と同じく縦の間だけゲージが進み、黄色で A → 強化弾）/ ◀▶（十字の左右）＝武器切替 / HOME＝メニュー / −＝向き合わせ
+// サーベルの時は、A を押さずに振ると 縦振り＝縦の重撃 / 横振り＝横の重撃 / 突き＝突き（A タップも突き）
+const PH_GUARD = 250, PH_BURST = 330;
+const phn = { on:false, ua:'', ps:null, a:false, aT:0, aMask:false, burstT:0, vy:0, vert:false, mode:'', modeT:0, menuWas:false, last:0 };
+function phnNew(){ phn.ps = window.RQPhoneSword ? RQPhoneSword.create({ ios:/iP(hone|ad|od)/.test(phn.ua) }) : null; }
+phnNew();
+function usePhone(){
+  let p = ''; try { p = new URLSearchParams(location.search).get('ctl') || localStorage.getItem('rq_ctl') || ''; } catch (e){}
+  if (p === 'wii') return false;
+  if (p === 'phone') return phn.on;
+  return phn.on && !wii.dev;
+}
+const phoneOn = () => ctl.mode === 'phone';
+const phoneGuard = () => phn.a && !phn.aMask && performance.now() - phn.aT >= PH_GUARD;
+const vertNow = () => ctl.mode === 'phone' ? phn.vert : ctl.mode === 'wii' ? wii.vert : false;
+function phoneSend(m){ try { if (relay.conn && relay.conn.open) relay.conn.send({ t:'pout', m }); } catch (e){} }
+function cycleWeapon(d){ const i = W_ORDER.indexOf(P.wp); setWeapon(W_ORDER[(i + d + W_ORDER.length) % W_ORDER.length]); }
+function phoneFeed(m){
+  phn.last = performance.now();
+  // 縦向き：重力（重力込みの加速度 − 重力抜き）がスマホの長手方向（y）に沿っている。iPhone は向きが逆だが絶対値で見るので同じ
+  if (m.a){
+    const la = m.la || [0, 0, 0], G = [m.a[0] - la[0], m.a[1] - la[1], m.a[2] - la[2]], gl = Math.hypot(G[0], G[1], G[2]) || 1;
+    phn.vy += (Math.abs(G[1])/gl - phn.vy)*.3; phn.vert = phn.vy > .8;
+  }
+  const ps = phn.ps; if (!ps) return;
+  ps.S.guard = phn.a && !phn.aMask;   // A を押している間は斬りを出さず、振り上げをパリィとして甘めに見る
+  for (const e of ps.feed(m)){
+    if (!phoneOn() || state !== 'play' || menuOn) continue;
+    if (e.t === 'parry'){ if (e.guard) parry(); }   // A なしの振り上げは使わない（縦に立てるリロードの動きと間違えないため）
+    else if (e.t === 'stroke' && P.wp === 'sword' && !e.r.guard && e.r.hit !== 'parry'){
+      const k = e.r.kind, act = k === '突' ? 'thrust' : k[0] === '縦' ? 'v' : k[0] === '横' ? 'h' : null;
+      if (act) swordAct(act);
+    }
+  }
+}
+function phoneBtn(m){
+  const k = m.k, v = !!m.v, now = performance.now();
+  if (k === 'a'){ if (v && !phn.a) phn.aT = now; phn.a = v; if (!v) phn.aMask = false; }   // P90 の連射はタップを離しても PH_BURST ms 続ける
+  if (!phoneOn() || !v) return;
+  if (window.rqGogMenu && rqGogMenu.press(k)) return;   // ゴーグル中のメニュー（HOME で開閉・十字キー・A・B）
+  if (k === 'home'){ toggleMenu(); return; }
+  if (k === 'minus'){ if (head.on) headRecenter(); return; }
+  if (menuOn) return;
+  if (state !== 'play'){
+    if ((k === 'a' || k === 'plus') && !(state !== 'title' && now - endAt < 600)){ startGame(); phn.aMask = true; }   // スタートに使った A は離すまでガードにしない
+    return;
+  }
+  if (k === 'a' && !phn.aMask){ trigger(); if (P.wp === 'p90') phn.burstT = now + PH_BURST; }   // 撃つ / 突き / リロード中はパーフェクト狙い
+  else if (k === 'left' || k === 'right') cycleWeapon(k === 'left' ? -1 : 1);
+}
+function phoneTick(){
+  if (phn.menuWas && !menuOn && phn.a) phn.aMask = true;   // メニューを閉じた A（決定）はガードにしない
+  phn.menuWas = menuOn;
+  if (!phn.on) return;
+  // スマホの画面：戦闘中は「HOME / ◀▶武器 / A」、それ以外（タイトル・メニュー）は元の画面。2秒ごとに送り直す（届かなくなったらスマホ側で元に戻る）
+  const want = phoneOn() && (state === 'play' || state === 'intro') && !menuOn ? 'play' : 'full', now = performance.now();
+  if (want !== phn.mode || now - phn.modeT > 2000){ phn.mode = want; phn.modeT = now; phoneSend({ t:'mode', v:want, lay:'gun' }); }
 }
 function onWii(e){
   const d = e.data, id = e.reportId, now = performance.now();
@@ -1800,6 +1868,13 @@ function relayData(m){
     else { xrStat('✅ PC接続中 / Wiiリモコン: なし（PCで接続してください）'); if (wii.dev === fakeWii){ wii.dev = null; setCtl('mouse'); } }
   } else if (m.t === 'pos'){ relay.pos = m.ok ? m.x : null; relay.posT = performance.now(); }
   else if (m.t === 'cal') roomCal(m);
+  else if (m.t === 'pm') phoneFeed(m);      // 手に持つスマホのセンサー
+  else if (m.t === 'pbtn') phoneBtn(m);     // 手に持つスマホのボタン
+  else if (m.t === 'ctrl'){                  // 手に持つスマホがつながった / 切れた
+    const was = phn.on; phn.on = !!m.on;
+    if (m.ua && m.ua !== phn.ua){ phn.ua = m.ua; phnNew(); }
+    if (was !== phn.on){ setCtl(); wiiMsg(phn.on ? '📱 スマホコントローラー: 接続中（A撃つ / 長押しガード / A+振り上げパリィ / 縦でリロード / ◀▶武器）' : '📱 スマホコントローラーが切れました'); if (!phn.on) phn.mode = ''; }
+  }
   else if (m.t === 'feet'){ if (m.ok){ room.feetF = { x:m.x, z:m.z }; room.feetT = performance.now(); room.src = m.src || ''; } }
 }
 $('rlGo').onclick = () => relayConnect($('rlCode').value);
