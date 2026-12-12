@@ -1582,6 +1582,7 @@ function update(dt){
   // 前後: 体キャリブレーション済みなら実際の足の前後位置（ボスより手前に制限）。それ以外は 0
   const zT = tp && pose.move && bcFeetOK() ? Math.max(HOVER + R + 1.5, Math.min(3, bc.feetZ)) : 0;
   P.z += (zT - P.z)*Math.min(1, dt*8);
+  if (window.RQRoom && head.on) RQRoom.step(dt);   // ゴーグル：部屋モードなら足の位置で P.x / P.z（俯瞰の体キャリブレーションとは別）
   faceUpdate(dt); poseAimUpdate(dt);
   if (!viewCtl || head.on) mouse.nx = mouse.ny = 0;   // 視点操作OFF：画面は正面固定 / ゴーグル: 頭の向きがそのまま照準
   bossAnim(dt); updSword(dt); updFX(dt); updSkillFx(dt); skTick();
@@ -1597,7 +1598,7 @@ function update(dt){
   if (bcARActive()) bcCamApply();   // 実カメラと同じ位置・向きから描く
   else if (tp){ camera.rotation.set(mouse.ny*.12 - .22, -mouse.nx*.2, 0); const fix = bc.state === 'locked';   // 体キャリブレーション済み: カメラは床に固定（現実の部屋と同じく、動くのは自分だけ）
     camera.position.set((fix ? 0 : P.x) + sh, EYE + 1.5 + sh*.6, (fix ? 0 : P.z) + 4.2); }
-  else if (head.on && head.ok){ camera.position.set(P.x + sh*.3, EYE + sh*.2, P.z); headApply(); }   // ゴーグル: 頭の向き＝スマホの向き
+  else if (head.on && head.ok){ camera.position.set(P.x + sh*.3, EYE + sh*.2, P.z); headApply(sh); }   // ゴーグル: 頭の向き＝スマホの向き
   else { camera.rotation.set(mouse.ny*.12, -mouse.nx*.2, 0); camera.position.set(P.x + sh, EYE + sh*.6, P.z); }
   bossBar.scale.x = Math.max(.0001, B.hp/B.max); pBar.scale.x = Math.max(.0001, P.hp/PMAX);
   parBar.scale.x = Math.max(.0001, P.parCd > 0 ? 1 - P.parCd/.7 : 1);
@@ -2393,12 +2394,15 @@ function headQuat(out){
 function headRecenter(){
   if (!head.ok){ head.need0 = true; return; }
   headQuat(head.q); H_E.setFromQuaternion(head.q, 'YXZ');
-  H_YAW.setFromAxisAngle(H_Y, -H_E.y); head.need0 = false;
-  if (!head.auto) popCam('正面を合わせました', '#7ae7ff', .7, 1.2);
+  // 部屋モード（PCとつながっている時）：PCのメインカメラの真下の床（またはボス）の方向に合わせる（common/room-mode.js）
+  const rr = window.RQRoom ? RQRoom.recenter(H_E, head.auto) : { psi:0, msg:'正面を合わせました' };
+  H_YAW.setFromAxisAngle(H_Y, rr.psi - H_E.y); head.need0 = false;
+  if (!head.auto || rr.ok) popCam(rr.msg, rr.ok ? '#5fe07a' : '#7ae7ff', .7, rr.ok ? 1.6 : 1.2);
 }
-function headApply(){
+function headApply(sh){
   if (head.need0){ head.auto = true; headRecenter(); head.auto = false; }
   headQuat(head.q); camera.quaternion.copy(H_YAW).multiply(head.q);
+  if (window.RQRoom) RQRoom.applyCam(sh);   // 部屋モード：見る位置＝PCのカメラで見た足の位置・目の高さ、向きは床座標 → ゲーム座標
 }
 // カメラ映像は「スマホカメラの画角どおりの板」として視線の先に貼る
 const vplane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ depthTest:false, depthWrite:false }));
@@ -2480,7 +2484,7 @@ const xrStat = t => $('xrStat').textContent = t;
 const fakeWii = { opened:true, vendorId:WVID, productId:WPIDS[0], productName:'Wii Remote (PC中継)', oninputreport:null,
   open: async () => {},
   sendReport: async (id, data) => { if (relay.conn && relay.conn.open) relay.conn.send({ t:'out', id, d:Array.from(data) }); } };
-function relayLost(msg){ if (wii.dev === fakeWii){ wii.dev = null; setCtl('mouse'); wiiMsg('🎮 PC中継: ' + msg); } if (phn.on){ phn.on = false; setCtl(); } relay.offOk = false; xrStat('⚠ ' + msg); }
+function relayLost(msg){ if (wii.dev === fakeWii){ wii.dev = null; setCtl('mouse'); wiiMsg('🎮 PC中継: ' + msg); } if (phn.on){ phn.on = false; setCtl(); } relay.offOk = false; xrStat('⚠ ' + msg); if (window.RQRoom) RQRoom.lost(); }
 function relayClose(){ try { relay.conn && relay.conn.close(); } catch (e){} try { relay.peer && relay.peer.destroy(); } catch (e){} relay.conn = relay.peer = null; }
 function relayConnect(code){
   if (typeof Peer === 'undefined'){ xrStat('❌ PeerJS を読み込めませんでした（ネット接続を確認）'); return; }
@@ -2513,7 +2517,9 @@ function relayData(m){
     if (m.ua && m.ua !== phn.ua){ phn.ua = m.ua; phnNew(); }
     if (was !== phn.on){ setCtl(); wiiMsg(phn.on ? '📱 スマホコントローラー: 接続中' : '📱 スマホコントローラーが切れました'); if (!phn.on) phn.mode = ''; }
   }
-  // calraw / cal / feet（部屋のキャリブレーション・足の位置）は俯瞰版用。一人称では使わない
+  // cal / feet：部屋モード（hub が決めたボスの位置・大きさ、PCのカメラで見た足の位置）。ガンナーと共通（common/room-mode.js）
+  else if (m.t === 'cal' || m.t === 'feet'){ if (window.RQRoom) RQRoom.msg(m); }
+  // calraw（キャリブレーションの生データ）は俯瞰版用。一人称では使わない
 }
 function gogStatUpdate(){
   const els = document.querySelectorAll('.gogStat'), m = wii.mp;
@@ -2539,6 +2545,7 @@ if (/[?&]start=1/.test(location.search)) setTimeout(() => dispatchEvent(new Mous
 <script src="../common/boss-intro.js"></script>   <!-- ボス登場の演出（警報 → BOSS BATTLE → 降ってくる → 咆哮 → 開始）-->
 <script src="../common/sword-calib.js"></script>  <!-- 咆哮の後、剣のキャリブレーション窓 → 振って砕くと戦闘開始 -->
 <script src="../common/victory.js"></script>     <!-- 勝利のジングル -->
+<script src="../common/room-mode.js"></script>   <!-- 部屋モード：hub のボスの位置・大きさ・足の位置（剣士・ガンナー・練習で共通）-->
 <script src="../common/goggle-lens.js"></script>   <!-- ゴーグルの円の窓 -->
 <script src="../common/goggle-menu.js"></script>   <!-- ゴーグル中のメニュー（Wii の HOME）・ログ表示の設定 -->
 <script src="../common/goggle-game.js"></script>   <!-- goggle.html の中で開かれた時だけ、自動でゴーグル表示へ -->
