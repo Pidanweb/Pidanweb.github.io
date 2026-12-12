@@ -39,7 +39,8 @@ addEventListener('error', e => {
 </script>
 </head>
 <body>
-<video id="video" playsinline muted autoplay style="position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none"></video>
+<!-- 2px・ほぼ透明の video は「見えていない動画」として再生を止める端末があるので、画面いっぱいにしてキャンバスの裏に置く（キャンバスは不透明なので見た目は同じ） -->
+<video id="video" playsinline muted autoplay disablepictureinpicture style="position:fixed;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;background:#000"></video>
 <canvas id="c"></canvas>
 <canvas id="ov"></canvas>
 
@@ -56,6 +57,7 @@ addEventListener('error', e => {
     <div class="row">
       <label class="btn">🧍 変身後のVRMを選ぶ<input type="file" id="vrmFile" accept=".vrm"></label>
       <span id="vrmSt" class="hint">未選択（他の人の画面で、変身したあなたはこの姿になります）</span>
+      <button id="wipeBtn" style="font-size:12px;padding:4px 8px">端末の保存データを消す</button>
     </div>
   </section>
   <section>
@@ -124,7 +126,9 @@ const video = $('video');
 const stage = new Stage({ canvas: $('c'), overlay: $('ov'), video });
 
 /* ---------- 設定の保存と復元 ---------- */
-const LS = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
+// ?fresh=1 のときは保存した設定を読まない（保存データが原因かを切り分ける用）
+const FRESH = Q.get('fresh') === '1', NOVRM = Q.get('novrm') === '1';
+const LS = { get: k => { if (FRESH) return null; try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
 $('roomCode').value = Q.get('room') || LS.get('rqchat_code') || '';
 $('name').value = Q.get('name') || LS.get('rqchat_name') || '';
 for (const id of ['mode', 'cam', 'cardRes']) { const v = Q.get(id) || LS.get('rqchat_' + id); if (v && [...$(id).options].some(o => o.value === v)) $(id).value = v; }
@@ -160,7 +164,34 @@ async function chooseVrm(buf, name, save) {
   if (rc) await rc.setVrm(buf, name);
 }
 $('vrmFile').onchange = async e => { const f = e.target.files[0]; if (f) chooseVrm(await f.arrayBuffer(), f.name, true); };
-meStore.get('vrm').then(v => { if (v && v.buf && !myVrm.buf) chooseVrm(v.buf, v.name || '保存済みVRM', false); });
+// 保存したVRMは、ページを開いた時点では読み込まない（有るかどうかだけ調べる）。
+// 端末に保存したVRMを起動時に読み込むとカメラの映像が出ない端末があったため、カメラが映ってから読み込む
+let savedVrm = false;
+function idbHasKey(store, key) {
+  return new Promise(res => {
+    try {
+      const r = indexedDB.open('rqchat', 1);
+      r.onupgradeneeded = () => { r.result.createObjectStore('vrm'); r.result.createObjectStore('me'); };
+      r.onsuccess = () => { const db = r.result; try { const q = db.transaction(store, 'readonly').objectStore(store).getKey(key); q.onsuccess = () => { db.close(); res(q.result != null); }; q.onerror = () => { db.close(); res(false); }; } catch (e) { db.close(); res(false); } };
+      r.onerror = () => res(false);
+    } catch (e) { res(false); }
+  });
+}
+if (!NOVRM) idbHasKey('me', 'vrm').then(h => { savedVrm = h; if (h && !myVrm.buf) $('vrmSt').textContent = '保存済みのVRMあり（開始してカメラが映ってから読み込みます）'; });
+else $('vrmSt').textContent = '保存済みVRMを使わない設定で開いています（?novrm=1）';
+async function loadSavedVrm() {
+  if (myVrm.buf || !savedVrm || NOVRM) return;
+  const v = await meStore.get('vrm');
+  if (v && v.buf && !myVrm.buf) await chooseVrm(v.buf, v.name || '保存済みVRM', false);
+}
+// 端末に保存したデータ（VRM・受け取った他の人のVRM・設定・hubの番号札）を全部消す
+$('wipeBtn').onclick = async () => {
+  if (!confirm('この端末に保存した Chat のデータ（自分のVRM・受け取ったVRM・設定）を消して、読み込み直します。よろしいですか？')) return;
+  try { if (rc) rc.close(); } catch (e) {} rc = null;
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith('rqchat')) localStorage.removeItem(k); } catch (e) {}
+  await new Promise(r => { try { const q = indexedDB.deleteDatabase('rqchat'); q.onsuccess = q.onerror = q.onblocked = () => r(); } catch (e) { r(); } setTimeout(r, 2000); });
+  location.reload();
+};
 
 let upMsg = '', routeMsg = '';
 async function connect() {
@@ -260,30 +291,60 @@ const CAM_ERR = {
 async function startCamera() {
   const my = ++camSeq;
   if (stream) stream.getTracks().forEach(t => t.stop());
-  stream = null;
+  stream = null; video.srcObject = null;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { camMsg = CAM_ERR.SecurityError; return; }
   camMsg = 'カメラを起動中…（許可を求められたら「許可」）';
   const facing = $('cam').value;
-  let s = null;
-  try {
-    s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-  } catch (e) {
-    // 解像度や向きの指定が合わない端末では、指定をゆるめてもう一度
-    if (e.name === 'OverconstrainedError' || e.name === 'NotReadableError' || e.name === 'AbortError') {
-      try { s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing } }, audio: false }); } catch (e2) { e = e2; }
+  // 高い解像度で映像が出ない端末があるので、だめなら解像度を下げて開き直す
+  const tries = [
+    { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } },
+    { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 } },
+    { facingMode: { ideal: facing } },
+  ];
+  let lastErr = null, diag = '';
+  for (let k = 0; k < tries.length; k++) {
+    if (my !== camSeq) return;
+    let s = null;
+    try { s = await navigator.mediaDevices.getUserMedia({ video: tries[k], audio: false }); }
+    catch (e) { lastErr = e; if (e.name === 'NotAllowedError' || e.name === 'SecurityError') break; continue; }
+    if (my !== camSeq) { s.getTracks().forEach(t => t.stop()); return; }   // その間に開き直された
+    stream = s;
+    const ok = await attachVideo(s, my);
+    if (ok) {
+      camMsg = '';
+      s.getVideoTracks()[0]?.addEventListener('ended', () => { if (stream === s) camMsg = 'カメラが止まりました（「☰」→「再開」で開き直し）'; });
+      if (!pose) initPose();
+      return;
     }
-    if (!s) { if (my === camSeq) camMsg = (CAM_ERR[e.name] || 'カメラを開けません') + `（${e.name}${e.message ? ': ' + e.message : ''}）`; return; }
+    diag = videoDiag(s) + ` 段階${k + 1}`;
+    s.getTracks().forEach(t => t.stop()); if (stream === s) stream = null;
+    if (my === camSeq) camMsg = `カメラの映像が来ないので開き直しています…（${diag}）`;
+    await new Promise(r => setTimeout(r, 300));
   }
-  if (my !== camSeq) { s.getTracks().forEach(t => t.stop()); return; }   // その間に開き直された
-  stream = s; video.srcObject = s;
-  s.getVideoTracks()[0]?.addEventListener('ended', () => { if (stream === s) camMsg = 'カメラが止まりました（「☰」→「再開」で開き直し）'; });
-  video.play().catch(() => {});
-  camMsg = '';
-  // 最初の映像が届くまで待つ（最大3秒）
-  await new Promise(r => { if (video.videoWidth > 0) return r(); video.addEventListener('loadeddata', r, { once: true }); setTimeout(r, 3000); });
-  // 映像が来ているかを確かめる
-  setTimeout(() => { if (my === camSeq && stream === s && !(video.videoWidth > 0)) camMsg = 'カメラの映像が届きません（「☰」→「再開」で開き直し）'; }, 4000);
-  if (!pose) initPose();
+  if (my !== camSeq) return;
+  camMsg = lastErr && !diag ? (CAM_ERR[lastErr.name] || 'カメラを開けません') + `（${lastErr.name}${lastErr.message ? ': ' + lastErr.message : ''}）`
+                            : `カメラの映像が届きません（${diag}${lastErr ? ' / ' + lastErr.name : ''}）`;
+}
+// stream を video につないで、最初の映像が出るまで待つ（出なければ srcObject を付け直して play し直す）
+let playErr = '';
+async function attachVideo(s, my) {
+  for (let k = 0; k < 3; k++) {
+    if (my !== camSeq) return false;
+    video.srcObject = null; video.srcObject = s; video.muted = true;
+    playErr = '';
+    video.play().catch(e => { playErr = e.name; });
+    const t0 = performance.now();
+    while (performance.now() - t0 < 2000) {
+      if (video.videoWidth > 0 && video.readyState >= 2) return true;
+      await new Promise(r => setTimeout(r, 100));
+    }
+  }
+  return video.videoWidth > 0;
+}
+function videoDiag(s) {
+  const t = s && s.getVideoTracks()[0], st = t && t.getSettings ? t.getSettings() : {};
+  return `track:${t ? t.readyState : 'なし'}${t && t.muted ? '・muted' : ''}${t && !t.enabled ? '・無効' : ''} ${st.width || '?'}x${st.height || '?'}`
+       + ` video:${video.paused ? '停止' : '再生'} rs${video.readyState} ${video.videoWidth}x${video.videoHeight}${playErr ? ' play:' + playErr : ''}`;
 }
 async function start() {
   audio(); tryDefaultSounds('sounds/');
@@ -308,7 +369,8 @@ async function start() {
   let camP = Promise.resolve();
   if ($('cam').value !== 'none') camP = startCamera();
   else { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; camMsg = ''; }
-  Promise.race([camP.catch(() => {}), new Promise(r => setTimeout(r, 8000))]).then(() => {
+  Promise.race([camP.catch(() => {}), new Promise(r => setTimeout(r, 8000))]).then(async () => {
+    try { await loadSavedVrm(); } catch (e) { upMsg = '保存済みVRMを読めません: ' + (e.message || e); }
     if (!rc || rc.code !== $('roomCode').value.replace(/\D/g, '')) connect();
   });
   started = true;
