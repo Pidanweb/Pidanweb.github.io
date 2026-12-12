@@ -27,10 +27,13 @@
     gHitL:14, gParRate:1.5, gParRise:.15,   // A（ガード）を押しながらのパリィ: 振りかぶりと間違える心配がないので、弱い山・小さな上がりでよく、頂点を待たずに出す
     // 技の種類（Wii の gyFinish と同じ考え方。値はスマホの測定から）
     minPk:330, rB:.30, rA:.30,
-    spin:340, spinLong:300, spinDur:1.5, spinRatio:.5, spinL:18,   // 一回転: 横回り |∫| ≥ spin°（ゆっくり長く回した時は spinLong°）
+    // 一回転: 横回り |∫| ≥ spin°（ゆっくり長く回した時は spinLong°）。振りの始めと終わりの遅い所は測れないので、実際の一周より少なめの値にしている
+    // （横斬りは大きくても 180° くらいなので、300° でも間違えない）。ゆっくり回すと角速度・加速度が小さいので、それぞれ spinPk / spinL まで下げて見る
+    spin:300, spinLong:260, spinDur:1.0, spinRatio:.5, spinL:10, spinPk:220,
     heavyV:70, heavyH:78,          // 重い斬り: 加速度の最大 m/s²（縦 / 横）
     chMin:.8, chL:35,              // ストラッシュ: 右→左の横斬りの前に chMin 秒以上止めていたら、少し弱くても横重にする
-    thrustRot:150, thrustTip:.5, thrustL:40,   // 突き: 回転の合計が小さく、切っ先が上がらず、加速度が大きい
+    thrustRot:150, thrustTip:.5, thrustL:40, thrustPk:380,   // 突き: 回転の合計が小さく、回転も遅く（角速度の最大 < thrustPk）、切っ先が上がらず、加速度が大きい
+                                   // （横斬りで加速度 40 を出すには腕の長さでも 470°/s くらい回るので、thrustPk で横斬りと分けられる）
     exTip:.55,                     // 聖剣: 振り下ろす前の静止で切っ先がこれより上（スマホは頭上の構えが少し傾くため Wii の .7 より甘め）
     // 静止（溜め・聖剣）と構え
     stillL:2, stillW:60, stillGap:250, preGap:800,
@@ -195,9 +198,11 @@
                   down:o.tip0 < -.5 || (o.tipMax < P.zanTipMax && o.tipMin < -.6),   // 切っ先が下のまま（斬鉄剣の構え）は技にしない
                   dirLR:RL ? 'RL' : 'LR', hit:o.hit, guard:o.guard, tipMin:o.tipMin, tipMax:o.tipMax, phone:true };
       const charged = pre && pre.pose !== 'down' && pre.dur >= P.chMin;
-      if (o.pa >= P.spinL && pk >= P.minPk*.9 && ratio >= P.spinRatio && (aiv >= P.spin || (aiv >= P.spinLong && dur >= P.spinDur))) r.kind = '回転';
+      // 順番は Wii の skKind と同じ：回転 → 突き（回転が小さい動きなので「小」より先に見る）→ 小 → 横 / 縦
+      // （前は「小」→「突き」の順で、突きの角速度に上限がなかったので、本物の突きは「小」に、普通の横斬りが「突き」になっていた）
+      if (o.pa >= P.spinL && pk >= P.spinPk && ratio >= P.spinRatio && (aiv >= P.spin || (aiv >= P.spinLong && dur >= P.spinDur))) r.kind = '回転';
+      else if (tot < P.thrustRot && pk < P.thrustPk && o.tipMax < P.thrustTip && o.pa >= P.thrustL) r.kind = '突';
       else if (o.pa < P.hitL || pk < P.minPk) r.kind = '小';
-      else if (tot < P.thrustRot && o.tipMax < P.thrustTip && o.pa >= P.thrustL) r.kind = '突';
       else if (ratio >= P.rB) r.kind = o.pa >= P.heavyH || (RL && charged && o.pa >= P.chL) ? '横重' : '横';
       else r.kind = o.pa >= P.heavyV ? '縦重' : '縦';
       // ゲーム側（skStroke）は Wii と同じ「直前の静止 {pose, dur}」を見る。スマホは構えの傾きがばらつくので、続く振りの向きで読み替える
