@@ -104,7 +104,7 @@
   <div id="faceBadge" hidden></div><div id="perfStat" hidden></div><div><span id="wiiStat" style="font-size:12px;color:#ffd35a"></span></div></div>
 <div id="menu"><h3 style="margin:0">MENU</h3>
   <button id="mClose">▶ 再開</button><button id="mView" hidden>👁 視点: 一人称</button><button id="mAim" hidden>🎯 視点操作: ON</button><button id="mFace" hidden>⇄ カメラ入れ替え</button><button id="mCtrl">🎮 Wiiリモコン接続</button><button id="mLog">📋 リモコンログ: 表示しない</button>
-    <label>効果音 <input type="range" id="mVol" min="0" max="1" step=".1" value=".8"></label><label>BGM <input type="range" id="mBgm" min="0" max="1" step=".05" value=".5"></label><label>Wii振り感度 <input type="range" id="mWiiTh" min="1.2" max="4" step=".1" value="2.2"><br><small style="color:#9fdcea">左ほど敏感</small></label>
+    <label>効果音 <input type="range" id="mVol" min="0" max="1" step=".1" value=".8"></label><label>BGM <input type="range" id="mBgm" min="0" max="1" step=".05" value=".5"></label><label>Wii振り感度 <input type="range" id="mWiiTh" min="1.2" max="4" step=".1" value="2.2"><br><small style="color:#9fdcea">左ほど敏感</small></label><label>スマホ振り感度 <input type="range" id="mPhSens" min=".6" max="1.4" step=".05" value="1"><br><small style="color:#9fdcea">左ほど敏感（スマホごとに保存）<span id="mPhSensV"></span></small></label>
   <details id="skMenu"><summary>⚔ ソードスキル（縦→横）</summary>
     <label><input type="checkbox" id="skOn" checked> 有効</label>
     <label>受付時間 <b id="skWinV">1.5</b>秒<input type="range" id="skWin" min="0.5" max="3" step="0.1" value="1.5"><small>縦を斬り終えてから横を振り始めるまで</small></label>
@@ -1293,7 +1293,18 @@ function wiiMsg(t){ const el = $('wiiStat'); el.textContent = t; clearTimeout(wi
 // ボタンは1つだけ使う：A＝ガード（押している間）。B は使わず、パリィは「A を押しながら振り上げ」（A なしの強い振り上げでも出る）。HOME＝メニュー（開くとゲームは止まる）
 // どちらで遊ぶか：URL の ?ctl=phone / ?ctl=wii か localStorage 'rq_ctl'。指定がなければ「スマホがつながっていて Wii がない」時にスマホ
 const phn = { on:false, ua:'', ps:null, a:false, aT:0, aMask:false, last:0, mode:'', modeT:0, flatT0:null, swingAt:0, menuWas:false };
-function phnNew(){ phn.ps = RQPhoneSword.create({ ios:/iP(hone|ad|od)/.test(phn.ua) }); }
+function phnNew(){ phn.ps = RQPhoneSword.create({ ios:/iP(hone|ad|od)/.test(phn.ua) }); phnSensApply(); }
+// スマホ振り感度: 加速度・角速度のしきい値（斬る / 重撃 / 突き / 小さい振りの線）をまとめて掛け算する。1 = phone-sword.js の値
+// スマホによってセンサーの出方（更新の速さ・重力を引いた加速度の計算）が違うので、出にくい時は左へ。回転の角度（回転斬り・横か縦か）は変えない
+const PH_SENS_KEYS = ['hitL', 'gHitL', 'thrustL', 'heavyH', 'heavyV', 'chL', 'minPk', 'spinPk', 'spinL'];
+function phnSensKey(){ return 'rq_phone_sens:' + (phn.ua || '').replace(/\s+/g, ' ').slice(0, 160); }
+function phnSens(){ try { const v = parseFloat(localStorage.getItem(phnSensKey())); return v >= .5 && v <= 1.5 ? v : 1; } catch (e){ return 1; } }
+function phnSensApply(){
+  if (!phn.ps) return;
+  const k = phnSens(), D = RQPhoneSword.DEF;
+  for (const n of PH_SENS_KEYS) if (D[n] != null) phn.ps.P[n] = D[n]*k;
+  try { $('mPhSens').value = k; $('mPhSensV').textContent = ' ×' + k.toFixed(2); } catch (e){}
+}
 phnNew();
 function usePhone(){
   let p = ''; try { p = new URLSearchParams(location.search).get('ctl') || localStorage.getItem('rq_ctl') || ''; } catch (e){}
@@ -1332,9 +1343,10 @@ function phoneStroke(r){
   const f = v => Math.round(v);
   if (r.guard || r.hit === 'parry'){ dbg(`斬り除外（${r.guard ? 'ガード中' : 'パリィの振り'}）`); return; }
   if (sk.lrSign > 0) r.dirLR = r.dirLR === 'LR' ? 'RL' : 'LR';   // 「左右の判定を反転」
-  dbg(`📱 斬り[${r.kind}] 横度${r.ratio.toFixed(2)} ∫縦${f(r.ih)} ∫横${f(Math.abs(r.iv))}${r.dirLR === 'LR' ? '(左→右)' : '(右→左)'} 加速度${f(r.pa)} ${r.dur.toFixed(2)}s`
+  r.sx = r.dirLR === 'RL' ? -1 : 1; r.sy = -1;   // 的を斬る向き（Wii の gyFinish と同じ: +1=右へ / 縦は振り下ろし）
+  dbg(`📱 斬り[${r.kind}] 横度${r.ratio.toFixed(2)} ∫縦${f(r.ih)} ∫横${f(Math.abs(r.iv))}${r.dirLR === 'LR' ? '(左→右)' : '(右→左)'} 角速度${f(r.pk)} 加速度${f(r.pa)} 切っ先${r.tipMin.toFixed(1)}〜${r.tipMax.toFixed(1)} ${r.dur.toFixed(2)}s`
     + (r.pre ? ` 直前静止:${POSE_JP[r.pre.pose]}${r.pre.dur.toFixed(1)}s` : '') + (r.down ? ' 切っ先↓' : ''));
-  skStroke(r);
+  strokeDone(r);   // skStroke（技）＋ prStroke（練習の助言）＋ tgStroke（試し斬りの的）
 }
 function phoneBtn(m){
   const k = m.k, v = !!m.v, now = performance.now();
@@ -1416,6 +1428,7 @@ async function connectWii(){
 async function toggleCtl(){ if (!wii.dev) await connectWii(); setCtl(); }
 $('ctrlBtn').onclick = $('mCtrl').onclick = toggleCtl;
 $('mWiiTh').oninput = e => wii.th = +e.target.value;
+$('mPhSens').oninput = e => { try { localStorage.setItem(phnSensKey(), String(+e.target.value)); } catch (er){} phnSensApply(); };
 if ('hid' in navigator){
   navigator.hid.getDevices().then(l => { const d = l.find(x => x.vendorId === WVID && WPIDS.includes(x.productId)); if (d) openWii(d).catch(() => {}); });
   navigator.hid.addEventListener('disconnect', e => { if (e.device === wii.dev){ wii.dev = null; setCtl('mouse'); wiiMsg('🎮 Wiiリモコンが切断されました'); } });
@@ -1588,6 +1601,8 @@ function strokeDone(r){
 // 単発系(突き/回転/重撃)は即発動。縦横は連携: st1=縦待ち→横で「バーチカル」 / st2=バーチカル後 / st3=縦横+縦→横で「ホリゾンタルスクエア」
 // 構え直しの「小」は無視して状態を保持。縦候補は横度が rA 未満なら何でもOK（甘め）
 function skStroke(r){
+  // 十字切りの練習（スマホ）: スマホの重撃は「速さ（加速度）」で決まり、しっかり振ると縦重 / 横重になってしまう。この練習では縦・横として数える
+  if (r.phone && state === 'play' && !PR.free && prSt().id === 'cross'){ if (r.kind === '縦重') r.kind = '縦'; else if (r.kind === '横重') r.kind = '横'; }
   const k = r.kind;
   if (k === '小') return;
   if (hidOK()){   // 隠しコマンド（フリー練習のみ）
@@ -1597,7 +1612,9 @@ function skStroke(r){
   if (k === '突'){ sk.st = 0; cast('vorpal', r); return; }
   if (k === '回転'){ sk.st = 0; cast('meteor', r); return; }
   if (k === '縦重'){ sk.st = 0; cast('sonic', r); return; }
-  if (k === '横重'){
+  // スマホの横重は「速さ（加速度）」で決まるので、縦の後のしっかりした横払いが横重になりやすい。縦→横の連携を待っている間は「横」として続ける
+  const phComboH = r.phone && k === '横重' && (sk.st === 1 || sk.st === 3) && sk.last && (r.t0 - sk.last.t1)/1000 <= (sk.st === 1 ? sk.win : sk.sqWin);
+  if (k === '横重' && !phComboH){
     sk.st = 0;
     if (hidOK() && r.sx < 0){ r.lv = r.pre && r.pre.pose === 'flat' ? chLv(r.pre.dur) : 0; cast('strash', r); }   // 隠し: 右→左はストラッシュ（静止で溜め）
     else cast('lotus', r);
@@ -1606,7 +1623,7 @@ function skStroke(r){
   const gap = sk.last ? (r.t0 - sk.last.t1)/1000 : 1e9;
   if (sk.st === 1 && gap > sk.win) sk.st = 0;
   if ((sk.st === 2 || sk.st === 3) && gap > sk.sqWin) sk.st = 0;
-  const isA = r.ratio < sk.rA, isB = k === '横';
+  const isA = r.ratio < sk.rA, isB = k === '横' || phComboH;
   if (sk.st === 1){ if (isB){ sk.st = 2; cast('vertical', r); } else sk.st = isA ? 1 : 0; }
   else if (sk.st === 2) sk.st = isA ? 3 : 0;
   else if (sk.st === 3){ if (isB){ sk.st = 0; cast('square', r); } else sk.st = isA ? 3 : 0; }
@@ -1750,7 +1767,7 @@ function dbg(t){ dbgLines.push(((performance.now() - SK_T0)/1000).toFixed(1) + '
 function skHead(){
   if (phoneOn()){
     const S = phn.ps.S, st = S.still;
-    return '📱 スマホ' + (S.sw ? ' / 斬り中' : '') + (sk.st === 1 || sk.st === 3 ? ' / 縦OK→横を！' : sk.st === 2 ? ' / 続けて縦横でスクエア' : '')
+    return '📱 スマホ' + (S.mapFixed ? (S.map ? '（軸:iPhone型）' : '（軸:Android型）') : '（軸:判定中…少し振って）') + (phnSens() !== 1 ? ' 感度×' + phnSens().toFixed(2) : '') + (S.sw ? ' / 斬り中' : '') + (sk.st === 1 || sk.st === 3 ? ' / 縦OK→横を！' : sk.st === 2 ? ' / 続けて縦横でスクエア' : '')
       + (sk.hid && PR.free ? `\n構え: 切っ先=${POSE_JP[S.pose]}(${S.tip.toFixed(1)})` + (st.on ? ` 静止${st.dur.toFixed(1)}s` : '') : '')
       + (mr.ready ? ' / ROSARIO READY' : mr.n ? ' / ROSARIO ' + mr.n + '/11' : '');
   }
@@ -2313,6 +2330,26 @@ function prStroke(r){
   const st = prSt(); if (!st.gyro) return;
   const f = Math.round, H = Math.abs(r.iv), V = r.ih;
   const say = prSay;
+  if (r.phone && phn.ps){   // スマホコントローラー（基準は common/phone-sword.js ＋ スマホ振り感度）
+    const Q = phn.ps.P;
+    if (st.id === 'vorpal' && r.kind !== '突'){
+      if (r.pa < Q.thrustL) say(`もっと速く突く（加速度 ${f(r.pa)} → ${f(Q.thrustL)} 以上）`);
+      else if (r.pk >= Q.thrustPk || r.rot >= Q.thrustRot) say(`手首が回っています（回転 ${f(r.rot)}° / 角速度 ${f(r.pk)}）まっすぐ押し出そう`);
+      else if (r.tipMax >= Q.thrustTip) say('切っ先が上がっています。前へまっすぐ');
+    } else if (st.id === 'heavy'){
+      if (r.kind === '横') say(`横 加速度 ${f(r.pa)} / ${f(Q.heavyH)}　もっと速く大きく！`, '#ff9ae0');
+      else if (r.kind === '縦') say(`縦 加速度 ${f(r.pa)} / ${f(Q.heavyV)}　もっと速く大きく！`, '#ffd35a');
+      else if (r.kind === '回転') say('回りすぎ！ 半周くらいで止めよう', '#ff9a20');
+    } else if (st.id === 'cross'){
+      if (sk.st === 1) say('縦OK！ すぐ横へ！', '#ffd35a');
+      else if ((r.kind === '横' || r.kind === '横重') && sk.st === 0) say('先に縦から振り下ろそう', '#7ae7ff');
+      else if (r.kind === '突') say('突きになりました。横は大きく払うように', '#7ae7ff');
+    } else if (st.id === 'spin' && r.kind !== '回転'){
+      if (r.kind !== '小') say(`回転 ${f(H)}° / ${f(Q.spin)}°　水平にぐるっと！`, '#ff9a20');
+    }
+    if (r.kind === '小') say(`振りが小さい・遅いみたい（加速度 ${f(r.pa)}/${f(Q.hitL)}・角速度 ${f(r.pk)}/${f(Q.minPk)}）`, '#9fdcea');
+    return;
+  }
   if (st.id === 'vorpal' && r.kind !== '突'){
     if (r.pa < sk.thrustA) say(`もっと速く突く（${r.pa.toFixed(1)}g → ${sk.thrustA}g 以上）`);
     else say(`手首が回っています（回転 ${f(r.rot)}° → ${sk.thrustRot}° 未満）`);
