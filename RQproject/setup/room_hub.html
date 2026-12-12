@@ -161,6 +161,15 @@ function receiveVrm(p, m) {
     log(`${p.id}番のVRMを受け取りました（${m.name}, ${(r.buf.byteLength / 1048576).toFixed(1)}MB）`); pushRoom();
   }
 }
+// 20秒何も届かない接続は、相手のページがもう無いとみなして切る（スマホの再読み込み・タブを閉じたときに古い「接続中」が残らないように）
+const SILENT_MS = 20000;
+setInterval(() => {
+  const now = performance.now();
+  for (const p of Object.values(slots)) if (p.online && p.conn && now - (p.lastAt || now) > SILENT_MS) {
+    const c = p.conn; log(`${p.id}番 ${p.name} から20秒応答がないので切断扱いにします`, '#ffd35a');
+    try { c.close(); } catch (e) {} onClose(c);
+  }
+}, 2000);
 // 経路（直接 / 中継）を3秒おきに調べる
 setInterval(async () => { for (const p of Object.values(slots)) if (p.online && p.conn) { const r = await routeOf(p.conn); if (r) p.route = r; } }, 3000);
 function onClose(c) {
@@ -172,6 +181,7 @@ async function onData(c, m) {
   if (!m || typeof m !== 'object') return;
   if (m.t === 'join') return onJoin(c, m);
   const p = slotOf(c); if (!p) return;
+  p.lastAt = performance.now();   // 最後に何か届いた時刻（ゴーグルは 'view' を毎秒5回送ってくる）
   switch (m.t) {
     case 'state': {
       const s = String(m.s || 'idle'); if (s === p.state) return;
@@ -203,7 +213,7 @@ async function onJoin(c, m) {
   const old = slots[id], same = old && m.token && old.token === m.token;
   if (old && old.conn && old.conn !== c) try { old.conn.close(); } catch (e) {}
   const p = slots[id] = same ? old : { id, token: newToken(), state: 'idle', henshinAt: null };
-  Object.assign(p, { name: String(m.name || 'プレイヤー').slice(0, 12), client: m.client || 'goggle', conn: c, online: true, offAt: 0, vrm: m.vrm || null });
+  Object.assign(p, { name: String(m.name || 'プレイヤー').slice(0, 12), client: m.client || 'goggle', conn: c, online: true, offAt: 0, lastAt: performance.now(), vrm: m.vrm || null });
   let need = false;
   if (p.vrm && !vrms.has(p.vrm.hash)) { const cc = await vrmCache.get(p.vrm.hash); if (cc && cc.buf) vrms.set(p.vrm.hash, { buf: cc.buf, name: cc.name }); else need = true; }
   c.send({ t: 'welcome', id, token: p.token, color: COLORS[id], room: { code, site: SITE }, needVrm: need, state: p.state });
@@ -240,7 +250,9 @@ function render() {
     const vw = p.view && performance.now() - p.view.t < 2000 ? `${p.view.people.length}人${p.view.yaw != null ? ' / 向き ' + Math.round(p.view.yaw) + '°' : ''}` : '—';
     const sCls = p.state === 'done' ? 'ok' : p.state === 'idle' ? '' : 'wait';
     rows.push(`<tr><td><span class="dot" style="background:${COLORS[i]}"></span>${i} ${COLOR_NAMES[i]}</td><td>${esc(p.name)}${p.client === 'virtual' ? '（仮想）' : ''}</td>`
-      + `<td class="${p.online ? 'ok' : 'ng'}">${p.online ? '接続中' : '切断中'}</td>`
+      + (p.online && performance.now() - (p.lastAt || 0) > 5000
+          ? `<td class="wait" title="接続は残っていますが、ゴーグルから何も届いていません（ページを閉じた・開始前・画面が消えている）">応答なし ${Math.round((performance.now() - p.lastAt) / 1000)}秒</td>`
+          : `<td class="${p.online ? 'ok' : 'ng'}">${p.online ? '接続中' : '切断中'}</td>`)
       + `<td>${!p.online || !p.route ? '—' : p.route.relay ? '<span class="ng" title="PeerJSの中継サーバー経由。大きなファイルがとても遅くなります">中継（遅い）</span>' : '<span class="ok">直接</span>'}${p.online && p.route && p.route.rtt != null ? ' ' + p.route.rtt + 'ms' : ''}</td><td class="${sCls}">${STATE_JP[p.state] || esc(p.state)}</td><td>${v}</td><td>${vw}</td>`
       + `<td><button data-a="reset" data-id="${i}">変身解除</button> <button data-a="sendA" data-id="${i}">Ⓐを送る</button> <button data-a="kick" data-id="${i}">外す</button></td></tr>`);
   }
