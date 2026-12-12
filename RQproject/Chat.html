@@ -28,6 +28,15 @@
   #info{position:fixed;left:8px;bottom:8px;z-index:5;font:11px ui-monospace,monospace;background:rgba(0,0,0,.5);padding:4px 8px;border-radius:6px;white-space:pre;display:none}
   body.goggle #bar,body.goggle #dbg,body.goggle #info{display:none!important}
 </style>
+<script>
+// 読み込み失敗・起動時のエラーをスマホの画面に出す（モジュールが動かないと何も表示されないため）
+addEventListener('error', e => {
+  if (window.CHAT) return;
+  const s = document.getElementById('netSt'); if (!s) return;
+  const t = e.target && e.target !== window && (e.target.src || e.target.href);
+  s.textContent = t ? '読み込めません: ' + t : '起動エラー: ' + (e.message || ''); s.className = 'ng';
+}, true);
+</script>
 </head>
 <body>
 <video id="video" playsinline muted autoplay style="position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none"></video>
@@ -42,7 +51,7 @@
     <div class="row">
       <input id="roomCode" type="tel" inputmode="numeric" maxlength="6" placeholder="000000">
       <input id="name" type="text" maxlength="12" placeholder="名前" style="width:9em">
-      <span id="netSt" class="hint">未接続</span>
+      <span id="netSt" class="hint">未接続（「開始」を押すと接続します）</span>
     </div>
     <div class="row">
       <label class="btn">🧍 変身後のVRMを選ぶ<input type="file" id="vrmFile" accept=".vrm"></label>
@@ -141,7 +150,8 @@ const H = createHensin({
 let rc = null;
 const myVrm = { buf: null, name: '' };
 function setNet(t, ok) { $('netSt').textContent = t; $('netSt').className = ok ? 'ok' : 'ng'; netMsg = ok ? '' : t; }
-let netMsg = '未接続';
+let netMsg = '未接続（「開始」を押すと接続します）', errMsg = '';
+addEventListener('unhandledrejection', e => { errMsg = 'エラー: ' + ((e.reason && e.reason.message) || e.reason || ''); });
 async function chooseVrm(buf, name, save) {
   myVrm.buf = buf; myVrm.name = name;
   $('vrmSt').textContent = `${name}（${(buf.byteLength / 1048576).toFixed(1)}MB）`;
@@ -156,18 +166,25 @@ async function connect() {
   const code = $('roomCode').value.replace(/\D/g, ''), name = $('name').value.trim() || 'プレイヤー';
   LS.set('rqchat_code', code); LS.set('rqchat_name', name);
   if (rc) rc.close();
-  rc = new RoomClient({ code, name, client: $('cam').value === 'none' ? 'virtual' : 'goggle' });
-  if (myVrm.buf) await rc.setVrm(myVrm.buf, myVrm.name);
-  rc.on('status', s => setNet(s.msg, s.ok));
-  rc.on('upload', u => { upMsg = u.error ? u.error : u.done ? '' : `VRMを送信中（hub が受け取った分 ${Math.round((u.conf || 0) * 100)}%）${u.tries > 1 ? '・送り直し' + (u.tries - 1) + '回目' : ''}`; });
-  rc.on('route', r => { routeMsg = r.relay ? '中継サーバー経由で遅い：PCとスマホを同じWi-Fiに' : ''; });
-  rc.on('room', onRoom);
-  rc.on('henshin', m => { const r = rigs.get(m.id); if (r) { r.rig.startMask(); r.masked = true; } SFX.other(); });
-  rc.on('reset', () => H.reset());
-  rc.on('in', onWii);
-  rc.on('wii', m => { wiiOn = !!m.on; });
-  rc.connect();
+  // 受け取り口は await より前に、この接続そのもの（c）に付ける。
+  // （以前は await の後でグローバルの rc に付けていたので、VRMのハッシュ計算で失敗すると接続自体が始まらなかった）
+  const c = rc = new RoomClient({ code, name, client: $('cam').value === 'none' ? 'virtual' : 'goggle' });
+  c.on('status', s => { if (rc === c) setNet(s.msg, s.ok); });
+  c.on('upload', u => { upMsg = u.error ? u.error : u.done ? '' : `VRMを送信中（hub が受け取った分 ${Math.round((u.conf || 0) * 100)}%）${u.tries > 1 ? '・送り直し' + (u.tries - 1) + '回目' : ''}`; });
+  c.on('route', r => { routeMsg = r.relay ? '中継サーバー経由で遅い：PCとスマホを同じWi-Fiに' : ''; });
+  c.on('room', onRoom);
+  c.on('henshin', m => { const r = rigs.get(m.id); if (r) { r.rig.startMask(); r.masked = true; } SFX.other(); });
+  c.on('reset', () => H.reset());
+  c.on('in', onWii);
+  c.on('wii', m => { wiiOn = !!m.on; });
+  setNet('接続の準備中…', false);
+  if (myVrm.buf) { try { await c.setVrm(myVrm.buf, myVrm.name); } catch (e) { upMsg = 'VRMを準備できません: ' + (e.message || e); } }
+  if (rc !== c) return;   // 待っている間に別の接続に切り替わった
+  c.connect();
 }
+// ページを閉じる・再読み込みするときは hub へ切断を伝える（伝えないと hub に「接続中」の古い行が残る）
+addEventListener('pagehide', () => { try { rc && rc.close(); } catch (e) {} rc = null; });
+addEventListener('pageshow', e => { if (e.persisted && started) connect(); });
 
 /* ---------- 他の人のアバター ---------- */
 const rigs = new Map();   // 番号 → { rig, hash, loading, err, masked, seenAt }
@@ -232,6 +249,8 @@ let stream = null, started = false, yaw = null;
 async function start() {
   audio(); tryDefaultSounds('sounds/');
   for (const id of ['mode', 'cam', 'cardRes']) LS.set('rqchat_' + id, $(id).value);
+  // 接続はいちばん先に始める（全画面・向き・カメラの許可を待っている間に止まらないように）
+  if (!rc || rc.code !== $('roomCode').value.replace(/\D/g, '')) connect();
   stage.mode = $('mode').value; stage.mirror = $('mirror').checked;
   document.body.classList.toggle('goggle', stage.mode === 'goggle');
   $('panel').style.display = 'none';
@@ -240,7 +259,7 @@ async function start() {
     try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch (e) {}
     try { await screen.orientation.lock('landscape'); } catch (e) {}
   }
-  try { navigator.wakeLock?.request('screen'); } catch (e) {}
+  try { navigator.wakeLock?.request('screen').catch(() => {}); } catch (e) {}
   // 向き（段階5の照合用に hub へ送る）
   try { if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission(); } catch (e) {}
   addEventListener('deviceorientation', e => { if (e.alpha != null) yaw = e.alpha; });
@@ -252,7 +271,6 @@ async function start() {
     } catch (e) { netMsg = 'カメラを開けません: ' + (e.message || e.name); }
     if (!pose) initPose();
   }
-  if (!rc || rc.code !== $('roomCode').value.replace(/\D/g, '')) connect();
   started = true;
   $('closeBtn').style.display = ''; $('startBtn').textContent = '▶ 再開';
   $('exitGoggle').style.display = stage.mode === 'goggle' ? '' : 'none';
@@ -311,6 +329,7 @@ function draw2D(g, w, h) {
   if (upMsg) lines.push([upMsg, '#ffd35a']);
   if (routeMsg) lines.push([routeMsg, '#ff6b7a']);
   if (poseErr) lines.push([poseErr, '#ff6b7a']);
+  if (errMsg) lines.push([errMsg, '#ff6b7a']);
   if (H.card.err) lines.push([H.card.err, '#ff6b7a']);
   const me = rc && rc.id ? `${rc.id} ${COLOR_NAMES[rc.id]}・${rc.name}` : '';
   if (me) lines.push([`自分: ${me}　${s === 'done' ? '変身済み（Ⓐ→解除カード／Ⓑ長押しで解除）' : STATE_JP[s] || ''}${wiiOn ? '　🎮' : ''}`, rc && rc.id ? COLORS[rc.id] : '#e8f6ff']);
