@@ -64,6 +64,7 @@ addEventListener('error', e => {
       <label>表示 <select id="mode"><option value="goggle">ゴーグル（左右2画面）</option><option value="normal">通常（全画面）</option></select></label>
       <label>カメラ <select id="cam"><option value="environment">背面</option><option value="user">前面</option><option value="none">使わない（仮想プレイヤー）</option></select></label>
       <label><input type="checkbox" id="mirror"> 鏡写し</label>
+      <span id="camSt" class="ng" style="font-size:13px"></span>
     </div>
     <div class="row">
       <label>アバターの大きさ <input type="range" id="avSize" min="1" max="1.6" step="0.01" value="1.15"> <b id="avSizeV">1.15</b></label>
@@ -245,32 +246,71 @@ async function initPose() {
 }
 
 /* ---------- 開始 ---------- */
-let stream = null, started = false, yaw = null;
+let stream = null, started = false, yaw = null, orientOn = false;
+// カメラの状態は接続の表示（netMsg）とは別に持つ。
+// 以前は netMsg に書いていたので、接続できた瞬間に「カメラを開けません」が消えていた
+let camMsg = '', camSeq = 0;
+const CAM_ERR = {
+  NotAllowedError: 'カメラの使用が許可されていません（ブラウザ／端末の設定でカメラを許可）',
+  NotReadableError: 'カメラを他のアプリかタブが使っています（Chat.html を開いた他のタブ・カメラアプリを閉じる）',
+  NotFoundError: 'カメラが見つかりません',
+  OverconstrainedError: 'この端末のカメラでは指定の設定が使えません',
+  SecurityError: 'https で開いていないためカメラを使えません',
+};
+async function startCamera() {
+  const my = ++camSeq;
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { camMsg = CAM_ERR.SecurityError; return; }
+  camMsg = 'カメラを起動中…（許可を求められたら「許可」）';
+  const facing = $('cam').value;
+  let s = null;
+  try {
+    s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+  } catch (e) {
+    // 解像度や向きの指定が合わない端末では、指定をゆるめてもう一度
+    if (e.name === 'OverconstrainedError' || e.name === 'NotReadableError' || e.name === 'AbortError') {
+      try { s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing } }, audio: false }); } catch (e2) { e = e2; }
+    }
+    if (!s) { if (my === camSeq) camMsg = (CAM_ERR[e.name] || 'カメラを開けません') + `（${e.name}${e.message ? ': ' + e.message : ''}）`; return; }
+  }
+  if (my !== camSeq) { s.getTracks().forEach(t => t.stop()); return; }   // その間に開き直された
+  stream = s; video.srcObject = s;
+  s.getVideoTracks()[0]?.addEventListener('ended', () => { if (stream === s) camMsg = 'カメラが止まりました（「☰」→「再開」で開き直し）'; });
+  video.play().catch(() => {});
+  camMsg = '';
+  // 最初の映像が届くまで待つ（最大3秒）
+  await new Promise(r => { if (video.videoWidth > 0) return r(); video.addEventListener('loadeddata', r, { once: true }); setTimeout(r, 3000); });
+  // 映像が来ているかを確かめる
+  setTimeout(() => { if (my === camSeq && stream === s && !(video.videoWidth > 0)) camMsg = 'カメラの映像が届きません（「☰」→「再開」で開き直し）'; }, 4000);
+  if (!pose) initPose();
+}
 async function start() {
   audio(); tryDefaultSounds('sounds/');
   for (const id of ['mode', 'cam', 'cardRes']) LS.set('rqchat_' + id, $(id).value);
-  // 接続はいちばん先に始める（全画面・向き・カメラの許可を待っている間に止まらないように）
-  if (!rc || rc.code !== $('roomCode').value.replace(/\D/g, '')) connect();
   stage.mode = $('mode').value; stage.mirror = $('mirror').checked;
   document.body.classList.toggle('goggle', stage.mode === 'goggle');
   $('panel').style.display = 'none';
   $('info').style.display = $('showInfo').checked ? 'block' : 'none';
+  // 全画面・横向き固定・向きセンサーの許可は「待たない」。
+  // 端末によってはこれらの Promise がいつまでも終わらず、その後ろのカメラ起動まで進まなかった
+  const quiet = f => { try { const p = f(); if (p && p.catch) p.catch(() => {}); return p; } catch (e) { return null; } };
   if (stage.mode === 'goggle') {
-    try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch (e) {}
-    try { await screen.orientation.lock('landscape'); } catch (e) {}
+    const fsP = quiet(() => document.documentElement.requestFullscreen({ navigationUI: 'hide' }));
+    Promise.resolve(fsP).catch(() => {}).then(() => quiet(() => screen.orientation.lock('landscape')));
   }
-  try { navigator.wakeLock?.request('screen').catch(() => {}); } catch (e) {}
-  // 向き（段階5の照合用に hub へ送る）
-  try { if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission(); } catch (e) {}
-  addEventListener('deviceorientation', e => { if (e.alpha != null) yaw = e.alpha; });
-  if ($('cam').value !== 'none') {
-    if (stream) stream.getTracks().forEach(t => t.stop());
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: $('cam').value, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-      video.srcObject = stream; await video.play().catch(() => {});
-    } catch (e) { netMsg = 'カメラを開けません: ' + (e.message || e.name); }
-    if (!pose) initPose();
-  }
+  quiet(() => navigator.wakeLock?.request('screen'));
+  // 向き（段階5の照合用に hub へ送る）。iOS は許可が要る
+  if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) quiet(() => DeviceOrientationEvent.requestPermission());
+  if (!orientOn) { orientOn = true; addEventListener('deviceorientation', e => { if (e.alpha != null) yaw = e.alpha; }); }
+  // カメラを先に起動し、映像が出てから（または8秒たったら）接続と VRM の送信を始める。
+  // VRM のハッシュ計算・送信（数十MB）とカメラの起動が重なると、スマホではカメラが起動しないことがあるため
+  let camP = Promise.resolve();
+  if ($('cam').value !== 'none') camP = startCamera();
+  else { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; camMsg = ''; }
+  Promise.race([camP.catch(() => {}), new Promise(r => setTimeout(r, 8000))]).then(() => {
+    if (!rc || rc.code !== $('roomCode').value.replace(/\D/g, '')) connect();
+  });
   started = true;
   $('closeBtn').style.display = ''; $('startBtn').textContent = '▶ 再開';
   $('exitGoggle').style.display = stage.mode === 'goggle' ? '' : 'none';
@@ -326,6 +366,7 @@ function draw2D(g, w, h) {
   // 下の行：自分の状態（変身済み）・接続・参加者
   const lines = [];
   if (netMsg) lines.push([netMsg, '#ff6b7a']);
+  if (camMsg) lines.push([camMsg, camMsg.endsWith('…（許可を求められたら「許可」）') ? '#ffd35a' : '#ff6b7a']);
   if (upMsg) lines.push([upMsg, '#ffd35a']);
   if (routeMsg) lines.push([routeMsg, '#ff6b7a']);
   if (poseErr) lines.push([poseErr, '#ff6b7a']);
@@ -386,6 +427,7 @@ function loop() {
   }
   // 段階5の照合用：自分の向きと、映っている人の横位置・大きさ（5回/秒）
   if (rc && rc.ready && now - viewT > 200) { viewT = now; rc.send({ t: 'view', yaw, people: people.map(p => ({ x: +p.m.x.toFixed(3), h: +(p.m.S / stage.vh).toFixed(3) })) }); }
+  if ($('camSt').textContent !== camMsg) $('camSt').textContent = camMsg;
   stage.render(draw2D);
   fpsN++; if (now - fpsT > 1000) { fps = fpsN * 1000 / (now - fpsT); fpsN = 0; fpsT = now; }
   if ($('showInfo').checked) $('info').textContent = `${fps.toFixed(0)}fps  ポーズ ${pose ? poseMs.toFixed(0) + 'ms' : '—'}  人 ${people.length}\nカード ${H.card.ready ? H.card.ms.toFixed(0) + 'ms ' + H.card.rate + '回/秒' : '準備中'}  状態 ${H.state}`;
