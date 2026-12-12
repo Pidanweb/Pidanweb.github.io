@@ -30,7 +30,8 @@ window.RQLog = {
     const L = [{ t:'▶ ゲームに戻る', run:close }];
     if (typeof state !== 'undefined' && state !== 'title' && has('startGame')) L.push({ t:'🔄 最初からやり直す', run:() => { close(); startGame(); } });
     if (has('headRecenter')) L.push({ t:'🧭 向き合わせ（正面をリセット）', run:() => { close(); headRecenter(); } });
-    if (has('placeBoss') && document.getElementById('gogPlace')) L.push({ t:'📍 ボスを置く（照準の先の床へ）', run:() => { close(); placeBoss(); } });
+    // 📍 ボスを置く：部屋モード（common/room-mode.js）でPCとつながっている時。置いた位置は hub に保存され、全部のゲームで同じになる
+    if (window.RQRoom && RQRoom.on) L.push({ t:'📍 ボスを置く（照準の先の床へ）', run:() => { close(); RQRoom.place(); } });
     L.push({ t:'📋 ログ表示：' + (RQLog.on() ? 'ON' : 'OFF'), run:() => { RQLog.set(!RQLog.on()); M.items = items(); draw(); } });
     L.push(inFrame ? { t:'🏠 ロビーへ戻る', run:() => { close(); try { goggleStop(); } catch (e){} RQ.go('lobby'); } }
                    : { t:'✕ ゴーグルを終わる', run:() => { close(); try { goggleStop(); } catch (e){} } });
