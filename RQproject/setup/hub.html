@@ -143,7 +143,9 @@
       <b style="color:#ffd35a">📍 ボスの位置</b> <span class="st" id="bossSt" style="display:inline"></span><br>
       <small><b>カメラの映像</b>（メイン・2台目）か<b>床の地図</b>をクリックすると、その床の場所にボスが立ちます。赤い輪がボスの足元です。スマホで置いた位置より優先されます。</small>
       <label>立ち位置からの距離 <input type="number" id="bossDist" min="1" max="15" step=".1" style="width:5em">m</label> <button id="bossDistGo">この距離にする</button>
-      <button id="bossReset">キャリブレーションの位置に戻す</button>
+      <button id="bossReset">キャリブレーションの位置に戻す</button><br>
+      <label>ボスの大きさ（高さ） <b id="bossHV">3.6</b> m <input type="range" id="bossH" min="0.6" max="3.6" step="0.1" value="3.6" style="vertical-align:middle"></label>
+      <small>位置と大きさは、つながっているゴーグルのゲーム（剣士・ガンナー・練習）全部に使われます。ゴーグルのメニューの「📍 ボスを置く」で置き直した位置も、ここに保存されます。部屋が狭いときは小さくすると近くに置けます。</small>
     </div>
     <small>先に calibrate.html で測定を済ませてください（同じサイトで開けば、保存された結果をそのまま読みます）。<br>
     キャリブレーションのページはカメラを使うので、このページで開始する前に閉じてください。</small>
@@ -280,6 +282,9 @@ function onPhone(m){
   else if (m.t === 'pout') pcSend(m.m);   // ゲーム → 手に持つスマホ（振動・画面の切り替え）
   else if (m.t === 'voice'){ if (m.cmd === 'start') voStart(); else voStop(); }
   else if (m.t === 'spec') specIn(m);   // 観戦カメラ：ゲームのボスの状態
+  // ゴーグルのメニューの「📍 ボスを置く」：ゲームが照準の先の床（床座標）を送ってくる → ここに保存して全部のゲームへ
+  else if (m.t === 'bossSet' && isFinite(m.x) && isFinite(m.z)){ setBoss({ x:m.x, z:m.z }); }
+  else if (m.t === 'bossReset' && bc.ok){ setBoss(bc.bossCal, true); }
 }
 setInterval(() => { st('rateSt', dev ? `受信 ${nRep} 回/秒` + (conn ? ' → スマホへ転送中' : '（スマホ未接続）') : ''); nRep = 0; }, 1000);
 
@@ -459,7 +464,8 @@ function pcDraw(){
 
 // ================= キャリブレーション（剣版 RQ_project_sord_hukan_2cam_follow.html と同じ計算）=================
 // F = メインカメラの床座標（カメラ真下の床が原点, +Yが上, -Zがカメラの向く水平方向, m）
-const BC_KEY = 'connectworld_bodycal_v1', DUAL_KEY = 'connectworld_dualcal_v1', CAMS_KEY = 'connectworld_cams_v1', BC_LIFT = .03, R_BOSS = 1.8;
+const BC_KEY = 'connectworld_bodycal_v1', DUAL_KEY = 'connectworld_dualcal_v1', CAMS_KEY = 'connectworld_cams_v1', BC_LIFT = .03;
+let R_BOSS = 1.8;   // ボスの半径（高さの半分）。下の「ボスの大きさ」で変わり、ゲームへも送る
 const bc = { ok:false, FfromCam:new THREE.Matrix4(), hfov:65, vw:0, vh:0, height:1.7, origin:null, bossC:null };
 const dual = { ok:false, FfromCam:new THREE.Matrix4(), FfromS:new THREE.Matrix4(), hfov:65, al:null, h:1.5 };
 let calData = null, camsSaved = null;
@@ -481,7 +487,7 @@ function loadCal(){
   bc.ok = dual.ok = false;
   let d = null, d2 = null;
   try { d = JSON.parse(localStorage.getItem(BC_KEY) || 'null'); d2 = JSON.parse(localStorage.getItem(DUAL_KEY) || 'null'); camsSaved = JSON.parse(localStorage.getItem(CAMS_KEY) || 'null'); } catch (e){}
-  calData = d;
+  calData = d; bossHLoad();
   if (!d || !d.res || !d.originUV || !d.vw){ st('calSt', '❌ キャリブレーションが見つかりません。calibrate.html で測定してください（このページと同じサイトで）', 'ng'); sendCal(); return false; }
   const t = d.tune || { floor:0, th:0, ph:0 }, r = d.res;
   bc.hfov = d.hfov || 65; bc.vw = d.vw; bc.vh = d.vh; bc.height = d.height || 1.7;
@@ -513,8 +519,20 @@ function sendCal(){
   // 剣版のゴーグル用：キャリブレーション結果そのもの（スマホ側で剣版の仕組みのまま読み込む）
   try { send({ t:'calraw', body:localStorage.getItem(BC_KEY), dual:localStorage.getItem(DUAL_KEY) }); } catch (e){}
   if (!bc.ok){ send({ t:'cal', ok:false, msg:'PC側でキャリブレーションが未設定' }); return; }
-  send({ t:'cal', ok:true, O:{ x:bc.origin.x, z:bc.origin.z }, C:{ x:bc.bossC.x, z:bc.bossC.z }, eye:bc.height*.93, cid:bc.cid });
+  send({ t:'cal', ok:true, O:{ x:bc.origin.x, z:bc.origin.z }, C:{ x:bc.bossC.x, z:bc.bossC.z }, eye:bc.height*.93, cid:bc.cid, bossH:R_BOSS*2 });
 }
+// ===== ボスの大きさ（高さ m）。初めはキャリブレーションのページで決めた高さ、変えたらこのページに保存 =====
+const HUB_BOSSH_KEY = 'rq_hub_bossH';
+function bossHSet(h, save){
+  h = Math.max(.6, Math.min(3.6, +h || 3.6)); R_BOSS = h/2;
+  $('bossH').value = h; $('bossHV').textContent = h.toFixed(1);
+  if (save) try { localStorage.setItem(HUB_BOSSH_KEY, String(h)); } catch (e){}
+}
+function bossHLoad(){
+  let h = null; try { h = +localStorage.getItem(HUB_BOSSH_KEY) || null; } catch (e){}
+  bossHSet(h || (calData && calData.bossH) || 3.6, false);
+}
+$('bossH').oninput = e => { bossHSet(e.target.value, true); sendCal(); };
 $('reloadCal').onclick = loadCal;
 // ===== ボスの位置を決める（床座標で保存。スマホへは cid が変わったら上書きの合図）=====
 const HUB_BOSS_KEY = 'rqgun_hub_boss_v1';
