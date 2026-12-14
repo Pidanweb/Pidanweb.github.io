@@ -2340,7 +2340,7 @@ function phoneStroke(r){
   const f = v => Math.round(v);
   if (r.guard || r.hit === 'parry'){ dbg(`斬り除外（${r.guard ? 'ガード中' : 'パリィの振り'}）`); return; }
   if (sk.lrSign > 0) r.dirLR = r.dirLR === 'LR' ? 'RL' : 'LR';   // 「左右の判定を反転」
-  dbg(`📱 斬り[${r.kind}] 横度${r.ratio.toFixed(2)} ∫縦${f(r.ih)} ∫横${f(Math.abs(r.iv))}${r.dirLR === 'LR' ? '(左→右)' : '(右→左)'} 角速度${f(r.pk)} 加速度${f(r.pa)} 切っ先${r.tipMin.toFixed(1)}〜${r.tipMax.toFixed(1)} ${r.dur.toFixed(2)}s`
+  dbg(`📱 斬り[${r.kind}] 横度${r.ratio.toFixed(2)} ∫縦${f(r.ih)} ∫横${f(Math.abs(r.iv))}${r.dirLR === 'LR' ? '(左→右)' : '(右→左)'} 角速度${f(r.pk)} 加速度${f(r.pa)} 前押し${f(r.fwd || 0)} 切っ先回転${f(r.tipRot || 0)}° 切っ先${r.tipMin.toFixed(1)}〜${r.tipMax.toFixed(1)} ${r.dur.toFixed(2)}s`
     + (r.pre ? ` 直前静止:${POSE_JP[r.pre.pose]}${r.pre.dur.toFixed(1)}s` : '') + (r.down ? ' 切っ先↓' : ''));
   skStroke(r);
 }
