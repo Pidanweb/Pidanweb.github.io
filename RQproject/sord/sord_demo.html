@@ -58,6 +58,7 @@
     <div id="xrStat">PCで setup/hub.html（中継ページ）を開き、表示されたコードを入力</div>
     <label><input type="checkbox" id="xrPass" checked> 背景にカメラ映像（ビデオシースルー）</label>
     <label>スマホカメラの画角（映像の長い辺）<b id="xrCamFovV">66</b>°<input type="range" id="xrCamFov" min="40" max="100" step=".5" value="66"></label>
+    <label>床の高さの補正 <b id="xrEyeV">0</b>cm<input type="range" id="xrEye" min="-30" max="30" step="1" value="0"></label>
     <label>表示の視野角 <b id="xrFovV">60</b>°<input type="range" id="xrFov" min="35" max="100" step="1" value="60"></label>
     <label>目の間隔 <b id="xrIpdV">64</b>mm<input type="range" id="xrIpd" min="50" max="75" step="1" value="64"></label>
     <label><input type="checkbox" id="xrSbs" checked> 2画面（ゴーグルに入れる）　※外すと手持ちの1画面</label>
@@ -1296,7 +1297,8 @@ function wiiMsg(t){ const el = $('wiiStat'); el.textContent = t; clearTimeout(wi
 // どちらで遊ぶか：URL の ?ctl=phone / ?ctl=wii か localStorage 'rq_ctl'。指定がなければ「スマホがつながっていて Wii がない」時にスマホ
 const phn = { on:false, ua:'', ps:null, a:false, aT:0, aMask:false, last:0, mode:'', modeT:0, flatT0:null, swingAt:0, menuWas:false };
 function phnNew(){ phn.ps = RQPhoneSword.create({ ios:/iP(hone|ad|od)/.test(phn.ua) }); phnSensApply(); }
-// スマホ振り感度: 加速度・角速度のしきい値（斬る / 重撃 / 突き / 小さい振りの線）をまとめて掛け算する。1 = phone-sword.js の値
+// スマホ振り感度: 加速度・角速度のしきい値（斬る / 重撃 / 突き / 小さい振りの線）をまとめて掛け算する。1 = phone-sword.js の値。スマホごとに保存
+// ただし「斬る・パリィの山」（hitL / gHitL）は右（鈍く）へ動かしても上げない（重撃を出にくくしたいだけで、パリィまで出なくなるのを防ぐ）
 // スマホによってセンサーの出方（更新の速さ・重力を引いた加速度の計算）が違うので、出にくい時は左へ。回転の角度（回転斬り・横か縦か）は変えない
 const PH_SENS_KEYS = ['hitL', 'gHitL', 'thrustL', 'heavyH', 'heavyV', 'chL', 'minPk', 'spinPk', 'spinL'];
 function phnSensKey(){ return 'rq_phone_sens:' + (phn.ua || '').replace(/\s+/g, ' ').slice(0, 160); }
@@ -1304,7 +1306,7 @@ function phnSens(){ try { const v = parseFloat(localStorage.getItem(phnSensKey()
 function phnSensApply(){
   if (!phn.ps) return;
   const k = phnSens(), D = RQPhoneSword.DEF;
-  for (const n of PH_SENS_KEYS) if (D[n] != null) phn.ps.P[n] = D[n]*k;
+  for (const n of PH_SENS_KEYS) if (D[n] != null) phn.ps.P[n] = D[n]*(n === 'hitL' || n === 'gHitL' ? Math.min(k, 1) : k);
   try { $('mPhSens').value = k; $('mPhSensV').textContent = ' ×' + k.toFixed(2); } catch (e){}
 }
 phnNew();
@@ -1324,6 +1326,7 @@ window.RQ_PHONE = {
   get swingAt(){ return phn.swingAt; },
 };
 function phoneFeed(m){
+  if (phn.ps) phn.ps.P.debug = !!sk.dbg;   // ログ表示 ON の時は判定メモ（山 L=加速度 rate=切っ先の上がる速さ tip=切っ先の高さ / パリィ候補→取消）も出す
   phn.last = performance.now();
   const ps = phn.ps, act = phoneOn() && state === 'play' && !menuOn;
   ps.S.guard = act && phn.a && !phn.aMask;   // A を押している間の振りは斬らない（Wii と同じ）
@@ -2234,6 +2237,7 @@ function prCal(then){
   PR.cal = window.RQ_PRE_BATTLE(() => { PR.cal = null; PR.calFor = ctl.mode; then(); });
 }
 function prStart(force){
+  if (!force && window.RQRoom && RQRoom.gate()) return;   // ゴーグル＋部屋モード：向き合わせがまだなら、この Ⓐ で向きを合わせる（もう一度 Ⓐ でスタート）
   if (!force && PR.calFor !== ctl.mode && (wii.dev || phoneOn())){ const fr = PR.free; prCal(() => { PR.free = fr; prStart(true); }); return; }
   if (!PR.camInit){   // 最初の1回だけ背景カメラを起動
     PR.camInit = true;
@@ -2928,6 +2932,9 @@ $('xrPass').onchange = () => { if ($('xrPass').checked && !camStream) openCam(nu
 $('xrFov').oninput = e => { head.fov = +e.target.value; $('xrFovV').textContent = head.fov; };
 $('xrIpd').oninput = e => { head.ipd = +e.target.value/2000; $('xrIpdV').textContent = e.target.value; };
 $('xrCamFov').oninput = e => { head.camHfov = +e.target.value; $('xrCamFovV').textContent = head.camHfov; try { localStorage.setItem('rqgun_camfov', head.camHfov); } catch (er){} };
+// 床の高さの補正（部屋モード：目の高さ。ガンナー・剣士と共通の保存）
+$('xrEye').oninput = e => { $('xrEyeV').textContent = e.target.value; try { localStorage.setItem('rqgun_eyeadj', e.target.value); } catch (er){} };
+try { const v = localStorage.getItem('rqgun_eyeadj'); if (v !== null){ $('xrEye').value = v; $('xrEyeV').textContent = v; } } catch (e){}
 try { const v = +localStorage.getItem('rqgun_camfov'); if (v >= 40 && v <= 100){ head.camHfov = v; $('xrCamFov').value = v; $('xrCamFovV').textContent = v; } } catch (e){}
 
 // ===== PC中継：Wiiの生レポートを仮想のWiiリモコンとして openWii() に渡す（一人称では足の位置・キャリブレーションは使わない）=====

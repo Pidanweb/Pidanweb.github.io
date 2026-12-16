@@ -2292,14 +2292,15 @@ function wiiMsg(t){ $('wiiStat').textContent = t; }
 // どちらで遊ぶか：URL の ?ctl=phone / ?ctl=wii か localStorage 'rq_ctl'。指定がなければ「スマホがつながっていて Wii がない」時にスマホ
 const phn = { on:false, ua:'', ps:null, a:false, aT:0, aMask:false, last:0, mode:'', modeT:0, flatT0:null, swingAt:0, menuWas:false };
 function phnNew(){ phn.ps = RQPhoneSword.create({ ios:/iP(hone|ad|od)/.test(phn.ua) }); phnSensApply(); }
-// スマホ振り感度（sord_demo.html と同じ）: 加速度・角速度のしきい値をまとめて掛け算する。1 = phone-sword.js の値。スマホごとに保存
+// スマホ振り感度: 加速度・角速度のしきい値（斬る / 重撃 / 突き / 小さい振りの線）をまとめて掛け算する。1 = phone-sword.js の値。スマホごとに保存
+// ただし「斬る・パリィの山」（hitL / gHitL）は右（鈍く）へ動かしても上げない（重撃を出にくくしたいだけで、パリィまで出なくなるのを防ぐ）
 const PH_SENS_KEYS = ['hitL', 'gHitL', 'thrustL', 'heavyH', 'heavyV', 'chL', 'minPk', 'spinPk', 'spinL'];
 function phnSensKey(){ return 'rq_phone_sens:' + (phn.ua || '').replace(/\s+/g, ' ').slice(0, 160); }
 function phnSens(){ try { const v = parseFloat(localStorage.getItem(phnSensKey())); return v >= .5 && v <= 1.5 ? v : 1; } catch (e){ return 1; } }
 function phnSensApply(){
   if (!phn.ps) return;
   const k = phnSens(), D = RQPhoneSword.DEF;
-  for (const n of PH_SENS_KEYS) if (D[n] != null) phn.ps.P[n] = D[n]*k;
+  for (const n of PH_SENS_KEYS) if (D[n] != null) phn.ps.P[n] = D[n]*(n === 'hitL' || n === 'gHitL' ? Math.min(k, 1) : k);
   try { $('mPhSens').value = k; $('mPhSensV').textContent = ' ×' + k.toFixed(2); } catch (e){}
 }
 phnNew();
@@ -2319,6 +2320,7 @@ window.RQ_PHONE = {
   get swingAt(){ return phn.swingAt; },
 };
 function phoneFeed(m){
+  if (phn.ps) phn.ps.P.debug = !!sk.dbg;   // ログ表示 ON の時は判定メモ（山 L=加速度 rate=切っ先の上がる速さ tip=切っ先の高さ / パリィ候補→取消）も出す
   phn.last = performance.now();
   const ps = phn.ps, act = phoneOn() && state === 'play' && !menuOn;
   ps.S.guard = act && phn.a && !phn.aMask;   // A を押している間の振りは斬らない（Wii と同じ）

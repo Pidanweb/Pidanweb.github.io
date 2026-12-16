@@ -2338,6 +2338,7 @@ dbgDraw();
 
 function startBattle(){ reset(); state = 'play'; setMsg(null); bgmPlay(true); }
 function startGame(){
+  if (window.RQRoom && RQRoom.gate()) return;   // ゴーグル＋部屋モード：向き合わせがまだなら、この Ⓐ で向きを合わせる（もう一度 Ⓐ でスタート）
   (async () => { if (head.on) return;   // ゴーグル中: 顔認識は使わない（映像はゴーグル開始時に開く）
     if (!camStream && (tp || bgMode === 'cam')) await openCam(camSel.value || null); applyBg(); if (tp) enterTP(); else if (face.on && !face.stream) startFace(); else faceRecenter(); })();
   startBattle();
