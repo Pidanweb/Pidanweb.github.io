@@ -1645,6 +1645,7 @@ function onWii(e){
 
 function startBattle(){ reset(); state = 'play'; setMsg(null); bgmPlay(true); }
 function startGame(){
+  if (window.RQRoom && RQRoom.gate()) return;   // ゴーグル＋部屋モード：向き合わせがまだなら、この Ⓐ で向きを合わせる（もう一度 Ⓐ でスタート）
   if (gaze.cal) return;
   const needCal = face.on && gaze.mode === 'gaze' && !gaze.M && !!navigator.mediaDevices;
   (async () => { if (!camStream) await openCam(camSel.value || null); if (face.on && !face.stream) startFace(); else if (gaze.mode !== 'gaze') faceRecenter(); })();
