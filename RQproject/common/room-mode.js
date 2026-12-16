@@ -20,6 +20,13 @@
 //    毎フレーム（プレイヤーの移動のあと・カメラを置く前）: RQRoom.step(dt)
 //    headRecenter の中: const rr = RQRoom.recenter(H_E); → rr.psi を正面の向きに、rr.msg を表示
 //    headApply の中（向きを入れたあと）: if (RQRoom.applyCam(sh)) …（部屋モードの時はカメラの位置・向きをここで決める）
+//    ゲームを始める所（startGame など）の最初: if (window.RQRoom && RQRoom.gate()) return;
+//      … 向き合わせがまだなら、その Ⓐ を「向き合わせ」に使ってスタートしない（もう一度 Ⓐ でスタート）
+//
+//  向き合わせについて：スマホのジャイロは「どれだけ回ったか」しか分からず、部屋のどちらを向いているかは分からない。
+//  ゴーグル開始時（と、PCとつながって最初の cal）の自動の正面合わせは「いま PC のカメラの方を向いている」と仮に決めるだけなので、
+//  別の方を向いて始めると部屋全体（ボス・床・PCカメラの印）がその分回ってしまう。
+//  そこで自動の合わせは「仮」とし、PCのカメラの方を向いて Ⓐ / − / メニューの向き合わせ を押すまでスタートさせない（視界の上に案内を出す）
 //  あると使う設定（ガンナーの設定画面にある。無ければ既定値）:
 //    #xrAlign（− で合わせる方向 cam/boss）, #xrEye（床の高さの補正 cm）, #xrGrid（床グリッド）, #xrOrb（周回モード）, #roomStat
 // =====================================================================
@@ -40,7 +47,7 @@
   const EYE_ADJ_KEY = 'rqgun_eyeadj', EYE_MEAS_KEY = 'rqgun_eye_meas';
 
   const room = { on:false, C:null, O:null, calO:null, D:8.5, yaw:0, Ox:0, Oz:0, eye:1.58, eye0:1.58,
-    feetF:null, feetT:-1e9, src:'', gx:undefined, gz:undefined, bossH:null, last:null };
+    feetF:null, feetT:-1e9, src:'', gx:undefined, gz:undefined, bossH:null, last:null, aligned:false };
   const feet = () => room.feetF && performance.now() - room.feetT < 500 ? room.feetF : null;
   const eyeAdj = () => { const e = $e('xrEye'); return (e ? +e.value : +(lsGet(EYE_ADJ_KEY) || 0))/100; };
   function setG(yaw){ room.yaw = yaw; room.Ox = room.C.x + room.D*Math.sin(yaw); room.Oz = room.C.z + room.D*Math.cos(yaw); }
@@ -112,7 +119,13 @@
   //   e: 今の頭の向き（YXZ のオイラー角）。戻り値 psi = 床座標でのその方向の角度、msg = 表示する言葉
   //   PCカメラの真下を照準で指している時は、見下ろす角度とPCが測った距離から「目の高さ」も決める
   function recenter(e, auto){
+    const r = recenter0(e, auto);
+    if (room.gateMsg){ room.gateMsg = false; r.msg = '向きOK！ もう一度 Ⓐ でスタート' + (r.ok ? '（床も合わせました）' : ''); r.ok = true; }   // スタート前の Ⓐ で合わせた時は、表示を1つにまとめる
+    return r;
+  }
+  function recenter0(e, auto){
     if (!room.on) return { psi:0, msg:'正面を合わせました' };
+    room.aligned = !auto;   // 自動（ゴーグル開始時など）は「PCのカメラの方を向いている」と仮に決めただけ。手で押した時だけ確定
     const f = feet() || room.O, toCam = opt('xrAlign', 'cam') === 'cam';
     const dx = toCam ? -f.x : room.C.x - f.x, dz = toCam ? -f.z : room.C.z - f.z;
     const psi = Math.atan2(-dx, -dz), what = toCam ? 'PCのメインカメラ' : 'ボス';
@@ -169,10 +182,14 @@
     let t, col;
     if (!conn()){ t = '📡 PC中継: 未接続（ボスは前方 ' + (-HOVER).toFixed(1) + 'm）'; col = '#ff4d5e'; }
     else if (!room.on){ t = '📡 PC中継 ✔　部屋モード OFF（ボスは前方 ' + (-HOVER).toFixed(1) + 'm）'; col = '#a8b4c0'; }
+    else if (!room.aligned){
+      t = '🧭 ' + (opt('xrAlign', 'cam') === 'cam' ? 'PCのカメラ' : 'ボスの場所') + 'を向いて Ⓐ で向き合わせ';
+      col = '#ffd35a';
+    }
     else {
       const f = feet(), cx = room.gx ?? P.x, cz = room.gz ?? (P.z || 0), d = Math.hypot(B.x - cx, B.z - cz) - R;
       const ds = d < 0 ? 'ボスの体の中にいます' : 'ボスまで ' + (Math.round(d*2)/2).toFixed(1) + 'm';
-      t = (f ? '📷 足 ✔ 見えている' : '📷 足 ✖ 見えていない') + '　' + ds;
+      t = f ? '📷 足 ✔ 見えている　' + ds : '📷 足 ✖ PCのカメラに足が映っていません';
       col = !f ? '#ff4d5e' : d < 1 ? '#ffd35a' : '#5ee08a';
     }
     if (t + col === linkStr) return; linkStr = t + col;
@@ -194,8 +211,24 @@
   }
   function lost(){ if (room.on) cal({ ok:false, msg:'PCとの接続が切れました' }); }
 
+  // ---- スタートの前の向き合わせ（ゲームの startGame などの最初で呼ぶ）----
+  //   向き合わせがまだ（自動の仮合わせのまま）なら、この操作で向きを合わせて true（＝今回はスタートしない）を返す
+  //   PC のカメラに足が映っていない時は知らせる（スタートは止めない）
+  function gate(){
+    let gog = false; try { gog = !!head.on; } catch (e){}
+    if (!room.on || !gog) return false;
+    if (!room.aligned){
+      if (typeof window.headRecenter === 'function'){ room.gateMsg = true; window.headRecenter(); room.gateMsg = false; }
+      else pop('向きOK！ もう一度 Ⓐ でスタート', '#5fe07a', .7, 2);
+      room.aligned = true;
+      return true;
+    }
+    if (!feet()) pop('⚠ PCのカメラに足が映っていません', '#ff4d5e', .6, 2.2);
+    return false;
+  }
+
   window.RQRoom = {
-    msg, lost, step, recenter, applyCam, place, reset, feet, toG, toF,
-    get on(){ return room.on; }, get yaw(){ return room.yaw; }, get eye(){ return room.eye; }, S:room,
+    msg, lost, step, recenter, applyCam, place, reset, feet, toG, toF, gate,
+    get on(){ return room.on; }, get aligned(){ return room.aligned; }, get yaw(){ return room.yaw; }, get eye(){ return room.eye; }, S:room,
   };
 })();

@@ -161,17 +161,17 @@
       }
 
       // ---- 1回の振り（技の種類を決める）----
-      const smp = { ts, wv, wh, L, W, tip, fw:la ? la[1] : 0, wt:Math.hypot(w[0], w[2]) };   // fw: 切っ先の方向（端末の +y）への加速度 / wt: 切っ先の向きが変わる回転（ひねり＝y 軸まわりを除く）
+      const smp = { ts, wv, wh, L, W, tip, fw:la ? la[1] : 0, wt:Math.hypot(w[0], w[2]), gd:!!S.guard };   // fw: 切っ先の方向（端末の +y）への加速度 / wt: 切っ先の向きが変わる回転（ひねり＝y 軸まわりを除く）
       if (!S.sw){
         S.ring.push(smp); while (S.ring.length && ts - S.ring[0].ts > P.pre) S.ring.shift();
         if (L >= P.onL || W >= P.onW){
-          const o = S.sw = { t0:S.ring[0].ts, iv:0, ih:0, pv:0, ph:0, pa:0, pw:0, last:null, lastHigh:ts, guard:S.guard,
+          const o = S.sw = { t0:S.ring[0].ts, iv:0, ih:0, pv:0, ph:0, pa:0, pw:0, last:null, lastHigh:ts, gPk:false, gn:0, n:0,
                              pre:preCharge(S.ring[0].ts), tip0:S.ring[0].tip, tipMin:1, tipMax:-1, hit:null, pf:0, it:0 };
           for (const r of S.ring) integ(o, r);
           S.ring.length = 0;
         }
       } else {
-        const o = S.sw; integ(o, smp); if (S.guard) o.guard = true;
+        const o = S.sw; integ(o, smp);
         if (L >= P.offL || W >= P.offW) o.lastHigh = ts;
         if (ts - o.lastHigh >= P.hold || ts - o.t0 > P.maxSw){
           S.sw = null; const r = finish(o, ts);
@@ -188,7 +188,8 @@
       if (o.last){ const dt = Math.min(.05, (s.ts - o.last.ts)/1000); if (dt > 0){ o.iv += s.wv*dt; o.ih += s.wh*dt; o.it += s.wt*dt; } }
       if (Math.abs(s.wv) > Math.abs(o.pv)) o.pv = s.wv;
       if (s.wh > o.ph) o.ph = s.wh;
-      if (s.L > o.pa) o.pa = s.L;
+      if (s.L > o.pa){ o.pa = s.L; o.gPk = s.gd; }   // 一番強く振った瞬間に A を押していたか
+      o.n++; if (s.gd) o.gn++;
       if (s.fw > o.pf) o.pf = s.fw;
       if (s.W > o.pw) o.pw = s.W;
       if (s.tip < o.tipMin) o.tipMin = s.tip; if (s.tip > o.tipMax) o.tipMax = s.tip;
@@ -200,7 +201,8 @@
       const RL = o.iv > 0, pre = o.pre;
       const r = { t0:o.t0, t1:tEnd, pk, ratio, iv:o.iv, ih:o.ih, dur, pa:o.pa, rot:tot, kind:'', pre:null,
                   down:o.tip0 < -.5 || (o.tipMax < P.zanTipMax && o.tipMin < -.6),   // 切っ先が下のまま（斬鉄剣の構え）は技にしない
-                  dirLR:RL ? 'RL' : 'LR', hit:o.hit, guard:o.guard, tipMin:o.tipMin, tipMax:o.tipMax, fwd:o.pf, tipRot:o.it, phone:true };
+                  dirLR:RL ? 'RL' : 'LR', hit:o.hit, guard:o.gPk || o.gn >= o.n*.5,   // ガード中の振り＝「一番強く振った瞬間に A」か「振りの半分以上 A」。一瞬触れただけでは捨てない
+                   tipMin:o.tipMin, tipMax:o.tipMax, fwd:o.pf, tipRot:o.it, phone:true };
       const charged = pre && pre.pose !== 'down' && pre.dur >= P.chMin;
       // 順番は Wii の skKind と同じ：回転 → 突き（回転が小さい動きなので「小」より先に見る）→ 小 → 横 / 縦
       // （前は「小」→「突き」の順で、突きの角速度に上限がなかったので、本物の突きは「小」に、普通の横斬りが「突き」になっていた）
