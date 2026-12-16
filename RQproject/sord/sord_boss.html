@@ -1795,6 +1795,7 @@ function savedCal(){
 $('camMenu').addEventListener('toggle', () => { if ($('camMenu').open) listCams(); });
 $('calPage').onclick = () => { if (camStream) camStream.getTracks().forEach(t => t.stop()); dualClose(); location.href = RQ.url('calibrate', { return: RQ.url('raid', { start:1 }, 'sword', 'volgram') }); };
 function wiiOn(){ try { return !!wii.dev || ctl.mode === 'phone'; } catch (e){ return false; } }   // タイトル表示はWiiの準備より先に呼ばれるので
+const gogOn = () => { try { return !!head.on; } catch (e){ return false; } };   // titleMsg は head を作る前（起動直後）にも呼ばれる
 function titleMsg(){
   const ph = (() => { try { return ctl.mode === 'phone'; } catch (e){ return false; } })();
   setMsg([['灰牙の獣王 ヴォルグラム', '#ffd35a', 66], [ph ? 'スマホ: 振る=斬る / A=ガード / A+振り上げ=パリィ / HOME=メニュー' : 'Wii: 振る=斬る / B+振り上げ=パリィ / A長押し=ガード', '#fff', 30],
@@ -1803,9 +1804,10 @@ function titleMsg(){
           [ph ? '剣が赤く光っている間に A+振り上げ → 弾き返してスタン → 大ダメージ' : '剣が赤く光っている間に B+振り上げ → 弾き返してスタン → 大ダメージ', '#fff', 26],
           ['Wii: 縦→横=バーチカル / 突き / 縦横縦横 / 一回転 など（−:ジャイロ再調整）', '#ffd35a', 22],
           ['顔を動かして狙う　C:中心リセット　V:VR　F:視点操作ON/OFF　M:メニュー', '#7ae7ff', 24],
-          (() => { const sc = savedCal(); return sc.b ? [`📐 保存したキャリブレーションを使います（${sc.d ? '2台' : '1台'}）${savedAt(sc.b)}`, '#5fe07a', 24]
+          (() => { if (gogOn()) return ['🥽 ボスの位置・大きさは PC の hub（部屋モード）で決まります', '#5fe07a', 22];   // ゴーグル中は俯瞰のキャリブレーションを使わない
+                   const sc = savedCal(); return sc.b ? [`📐 保存したキャリブレーションを使います（${sc.d ? '2台' : '1台'}）${savedAt(sc.b)}`, '#5fe07a', 24]
                                                    : ['📐 キャリブレーション未設定 → メニュー(M) → カメラ → キャリブレーションのページ', '#ffb35a', 22]; })(),
-          [wiiOn() ? 'Ⓐ でスタート（Webカメラを使います）' : 'Wiiリモコン（右上の 🎮）かスマホコントローラーをつないで Ⓐ でスタート', '#7ae7ff', 34]]);
+          [wiiOn() ? (gogOn() ? 'Ⓐ でスタート' : 'Ⓐ でスタート（Webカメラを使います）') : 'Wiiリモコン（右上の 🎮）かスマホコントローラーをつないで Ⓐ でスタート', '#7ae7ff', 34]]);
 }
 titleMsg();
 
@@ -2200,6 +2202,7 @@ function update(dt){
   // 前後: 体キャリブレーション済みなら実際の足の前後位置（ボスより手前に制限）。それ以外は 0
   const zT = tp && pose.move && bcFeetOK() ? Math.max(HOVER + R + 1.5, Math.min(3, bc.feetZ)) : 0;
   P.z += (zT - P.z)*Math.min(1, dt*8);
+  if (window.RQRoom && head.on) RQRoom.step(dt);   // ゴーグル：部屋モードなら足の位置で P.x / P.z（俯瞰の体キャリブレーションとは別）
   faceUpdate(dt); poseAimUpdate(dt);
   if (!viewCtl) mouse.nx = mouse.ny = 0;   // 視点操作OFF：画面は正面固定
   bossAnim(dt); updSword(dt); updFX(dt); updSkillFx(dt); skTick();
@@ -2212,13 +2215,14 @@ function update(dt){
   const room = tp && bc.state === 'locked' && bc.G0;   // 部屋に固定（カメラ・床）
   orbRing.visible = !!(orbActive() && tp);
   if (orbRing.visible){ orbRing.position.set(0, .015, HOVER); orbRing.scale.setScalar(bc.orbD); }
-  if (room){ const f = new THREE.Vector3(0, 0, -16).applyMatrix4(bc.G0).applyMatrix4(bc.GfromF); floor.position.set(f.x, 0, f.z); floor.rotation.set(-Math.PI/2, bc.orbYaw0 - bc.orbYaw, 0); }
+  if (head.on){}   // ゴーグル：床（グリッド）は部屋モードが置く
+  else if (room){ const f = new THREE.Vector3(0, 0, -16).applyMatrix4(bc.G0).applyMatrix4(bc.GfromF); floor.position.set(f.x, 0, f.z); floor.rotation.set(-Math.PI/2, bc.orbYaw0 - bc.orbYaw, 0); }
   else { floor.position.set(0, 0, -16); floor.rotation.set(-Math.PI/2, 0, 0); }
   aim.position.set(D.x, EYE, D.z); aim.rotation.set(mouse.ny*.12, -mouse.nx*.2, 0);
   av.position.x = D.x; av.position.z = D.z; av.rotation.y = vrm ? avYaw() : -mouse.nx*.3; headM.rotation.y = -mouse.nx*.5;   // 顔の向きにアバターも向く
   if (tp) poseApply(dt);   // VRMの骨を全身ポーズに合わせる
   av.visible = tp && !glass.on && (!bcARActive() || bc.avAR);   // AR確認表示では「アバターを重ねる」がONの時だけ表示 / グラスでは自分なので出さない
-  floor.visible = shadow.visible = sword.visible = !glass.on;   // グラス: 床は現実のもの、剣は手元のリモコンが担当
+  shadow.visible = sword.visible = !glass.on; if (!head.on) floor.visible = !glass.on;   // ゴーグル：床の表示は部屋モード（床グリッドの設定）   // グラス: 床は現実のもの、剣は手元のリモコンが担当
   heldUpdate(dt);   // アバターが剣を持つ（ONなら浮いている大剣は消す）
   if (!sword.visible) swordL.visible = false;   // 左の剣も同じ（グラス / アバターが持つ時）
   if (glass.on && tp) glassCam(sh);   // ARグラス: 自分の目の位置から
@@ -2229,6 +2233,7 @@ function update(dt){
   else if (tp && tpView === 'follow') folCam(dt, sh);   // 原神風: アバターの後ろを追いかける
   else if (tp){ camera.rotation.set(mouse.ny*.12 - .22, -mouse.nx*.2, 0); const fix = bc.state === 'locked';   // いつもプレイヤーの後ろ（ゲーム座標と一緒に回る）
     camera.position.set((fix ? 0 : P.x) + sh, EYE + 1.5 + sh*.6, (fix ? 0 : P.z) + 4.2); }
+  else if (head.on && head.ok){ camera.position.set(P.x + sh*.3, EYE + sh*.2, P.z); headApply(sh); }   // ゴーグル: 頭の向き＝スマホの向き（部屋モードなら足の位置・目の高さから）
   else { camera.rotation.set(mouse.ny*.12, -mouse.nx*.2, 0); camera.position.set(P.x + sh, EYE + sh*.6, P.z); }
   bossBar.scale.x = Math.max(.0001, B.hp/B.max); pBar.scale.x = Math.max(.0001, P.hp/PMAX);
   parBar.scale.x = Math.max(.0001, P.parCd > 0 ? 1 - P.parCd/.7 : 1);
@@ -2985,6 +2990,7 @@ dbgDraw();
 
 function startBattle(){ reset(); state = 'play'; setMsg(null); bgmPlay(true); }
 function startGame(){
+  if (window.RQRoom && RQRoom.gate()) return;   // ゴーグル＋部屋モード：向き合わせがまだなら、この Ⓐ で向きを合わせる（もう一度 Ⓐ でスタート）
   (async () => { if (!camStream && (tp || bgMode === 'cam')) await openCam(camSel.value || null); applyBg(); if (tp) enterTP(); else if (face.on && !face.stream) startFace(); else faceRecenter(); })();
   startBattle();
 }
@@ -3036,8 +3042,8 @@ function jsErr(e){
 addEventListener('error', e => jsErr(e.error || e.message));
 addEventListener('unhandledrejection', e => { const r = e.reason; if (r && /play\(\)|interrupted|AbortError/.test(String(r))) return; jsErr(r); });
 // ===== ゴーグル（スマホをビデオシースルーのARグラス代わりに）＋ PC中継 =====
-// 頭の向き = スマホの DeviceOrientation / 足の位置・Wii・キャリブレーション = PC(中継ページ)から
-// 表示は「ARグラス表示」(glassCam) をそのまま使い、向きだけスマホのセンサーに置き換える
+// 頭の向き = スマホの DeviceOrientation / 足の位置・Wii・ボスの位置と大きさ = PC(中継ページ)から
+// ゴーグル中は一人称＋部屋モード（common/room-mode.js）。スライムレイド・練習・ガンナーと同じ。PC の俯瞰・ARグラス（glassCam）は使わない
 const head = { on:false, ok:false, auto:false, alpha:0, beta:0, gamma:0, q:new THREE.Quaternion(), fov:60, ipd:.032, need0:true, wl:null, camHfov:66, eyeM:0, eyeAdj:0 };
 const H_E = new THREE.Euler(), H_Z = new THREE.Vector3(0, 0, 1), H_Y = new THREE.Vector3(0, 1, 0), H_Q0 = new THREE.Quaternion(),
       H_Q1 = new THREE.Quaternion(-Math.sqrt(.5), 0, 0, Math.sqrt(.5)), H_YAW = new THREE.Quaternion(), H_ORB = new THREE.Quaternion();
@@ -3047,29 +3053,19 @@ function headQuat(out){
   const d = Math.PI/180; H_E.set(head.beta*d, head.alpha*d, -head.gamma*d, 'YXZ');
   return out.setFromEuler(H_E).multiply(H_Q1).multiply(H_Q0.setFromAxisAngle(H_Z, -scrAngle()*d));
 }
-// 向き合わせ：照準を「PCのメインカメラの真下の床」に向けて押す → 向き（床座標）と目の高さを同時に決める
+// 正面合わせ：部屋モード（PCとつながっている時）は PCのメインカメラの真下の床（またはボス）の方向に合わせる（common/room-mode.js）
+// 照準を三脚の足元に向けて押すと、見下ろす角度とPCが測った距離から目の高さも決まる
 function headRecenter(){
   if (!head.ok){ head.need0 = true; return; }
   headQuat(head.q); H_E.setFromQuaternion(head.q, 'YXZ');
-  const f = bcFeetOK() && bc.feetF ? bc.feetF : bc.origin;
-  if (bc.state !== 'locked' || !f){ H_YAW.setFromAxisAngle(H_Y, -H_E.y); head.need0 = false; return; }
-  const psi = Math.atan2(f.x, f.z);   // 足 → カメラ真下(床座標の原点) の方向
-  H_YAW.setFromAxisAngle(H_Y, psi - H_E.y); head.need0 = false;
-  const dist = Math.hypot(f.x, f.z), down = -H_E.x;
-  if (!head.auto && bcFeetOK() && dist > .8 && down > 12*Math.PI/180){
-    const h = dist*Math.tan(down);
-    if (h > .8 && h < 2.2){
-      head.eyeM = h; head.eyeAdj = 0; $('xrEye').value = 0; $('xrEyeV').textContent = 0;
-      try { localStorage.setItem('rqsord_eye_meas', h); } catch (e){}
-      popCam(`向きと床を合わせました（目の高さ ${h.toFixed(2)}m）`, '#5fe07a', .7, 1.6); return;
-    }
-  }
-  if (!head.auto) popCam('向きを合わせました（床も合わせるには三脚の足元を照準で指して）', '#7ae7ff', .7, 1.4);
+  const rr = window.RQRoom ? RQRoom.recenter(H_E, head.auto) : { psi:0, msg:'正面を合わせました' };
+  H_YAW.setFromAxisAngle(H_Y, rr.psi - H_E.y); head.need0 = false;
+  if (!head.auto || rr.ok) popCam(rr.msg, rr.ok ? '#5fe07a' : '#7ae7ff', .7, rr.ok ? 1.6 : 1.2);
 }
-function headApply(){
+function headApply(sh){
   if (head.need0){ head.auto = true; headRecenter(); head.auto = false; }
-  headQuat(head.q); camera.quaternion.copy(H_YAW).multiply(head.q);   // 床座標での向き
-  if (bc.state === 'locked') camera.quaternion.premultiply(H_ORB.setFromAxisAngle(H_Y, -bc.orbYaw));   // 床座標 → ゲーム座標
+  headQuat(head.q); camera.quaternion.copy(H_YAW).multiply(head.q);
+  if (window.RQRoom) RQRoom.applyCam(sh);   // 部屋モード：見る位置＝PCのカメラで見た足の位置・目の高さ、向きは床座標 → ゲーム座標
 }
 try { const v = +localStorage.getItem('rqsord_eye_meas'); if (v > .8 && v < 2.2) head.eyeM = v; } catch (e){}
 // カメラ映像は「スマホカメラの画角どおりの板」として視線の先に貼る
@@ -3119,7 +3115,12 @@ async function goggleStart(){
   pose.on = false; $('poseOn').checked = false;   // 体の認識はPCが担当
   if (face.stream){ face.stream.getTracks().forEach(t => t.stop()); face.stream = null; } face.src = null;
   head.on = true; head.need0 = true; vr = sbs;
-  setView(true); setGlass(true);
+  // ゴーグルは一人称＋部屋モード（common/room-mode.js。スライムレイド・練習・ガンナーと同じ）。
+  // setView は PC 用の顔カメラ・全身認識を起動するので使わず、視点だけ切り替える。俯瞰・ARグラスの状態は終了時に戻す
+  head.prevGlass = glass.on; if (glass.on) setGlass(false);
+  tp = false; av.visible = false; FOL.init = false; rig = camera; rig.add(sword, swordL, shield, gShield, arc); pose.seen = false;
+  floorMat.opacity = .5;
+  try { if (state === 'title') titleMsg(); } catch (e){}   // タイトルの案内をゴーグル用に
   $('xrPanel').hidden = true; $('gogBar').style.display = 'flex';
   if ($('xrPass').checked && !camStream){ await openCam(camSel.value || null); }
   if ($('xrPass').checked && camStream && camStream.getVideoTracks()[0].getSettings().facingMode === 'user'){   // 前面カメラが開いてしまった
@@ -3132,7 +3133,10 @@ async function goggleStart(){
 }
 function goggleStop(){
   head.on = false; vr = false; $('gogBar').style.display = 'none'; removeEventListener('deviceorientation', onOri);
-  setGlass(false);
+  // 俯瞰視点に戻す（起動時と同じ。カメラ・全身認識は次の startGame → enterTP で）
+  tp = true; av.visible = true; rig = aim; rig.add(sword, swordL, shield, gShield, arc); floorMat.opacity = .8;
+  setGlass(!!head.prevGlass);
+  try { if (state === 'title') titleMsg(); } catch (e){}
   try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e){}
   try { screen.orientation.unlock(); } catch (e){}
   try { head.wl && head.wl.release(); } catch (e){} head.wl = null;
@@ -3140,6 +3144,7 @@ function goggleStop(){
 document.addEventListener('visibilitychange', async () => { if (head.on && document.visibilityState === 'visible') try { head.wl = await navigator.wakeLock.request('screen'); } catch (e){} });
 // 床を照準で指してボスを置く（その場限り。保存は中継ページで）
 function placeBoss(){
+  if (window.RQRoom && RQRoom.on){ RQRoom.place(); return; }   // 部屋モード：照準の先の床を hub に送って保存（スライム・ガンナーと共通）
   if (bc.state !== 'locked'){ popCam('先にPCとつないでキャリブレーションを読み込んで', '#ff4d5e', .6, 1.5); return; }
   const d = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion), o = camera.position;
   if (d.y > -.05){ popCam('床を見下ろして押してください', '#ff4d5e', .6, 1.5); return; }
@@ -3158,7 +3163,8 @@ $('xrPass').onchange = () => { if ($('xrPass').checked && !camStream) openCam(nu
 $('xrFov').oninput = e => { head.fov = +e.target.value; $('xrFovV').textContent = head.fov; };
 $('xrIpd').oninput = e => { head.ipd = +e.target.value/2000; $('xrIpdV').textContent = e.target.value; };
 $('xrCamFov').oninput = e => { head.camHfov = +e.target.value; $('xrCamFovV').textContent = head.camHfov; try { localStorage.setItem('rqgun_camfov', head.camHfov); } catch (er){} };
-$('xrEye').oninput = e => { head.eyeAdj = (+e.target.value)/100; $('xrEyeV').textContent = e.target.value; };
+$('xrEye').oninput = e => { head.eyeAdj = (+e.target.value)/100; $('xrEyeV').textContent = e.target.value; try { localStorage.setItem('rqgun_eyeadj', e.target.value); } catch (er){} };   // 部屋モードと共通の保存
+try { const v = localStorage.getItem('rqgun_eyeadj'); if (v !== null){ $('xrEye').value = v; $('xrEyeV').textContent = v; head.eyeAdj = (+v)/100; } } catch (e){}
 try { const v = +localStorage.getItem('rqgun_camfov'); if (v >= 40 && v <= 100){ head.camHfov = v; $('xrCamFov').value = v; $('xrCamFovV').textContent = v; } } catch (e){}
 
 // ===== PC中継：Wiiの生レポートを仮想のWiiリモコンとして openWii() に渡す。キャリブレーションと足の位置も受け取る =====
@@ -3167,7 +3173,7 @@ const xrStat = t => $('xrStat').textContent = t;
 const fakeWii = { opened:true, vendorId:WVID, productId:WPIDS[0], productName:'Wii Remote (PC中継)', oninputreport:null,
   open: async () => {},
   sendReport: async (id, data) => { if (relay.conn && relay.conn.open) relay.conn.send({ t:'out', id, d:Array.from(data) }); } };
-function relayLost(msg){ if (wii.dev === fakeWii){ wii.dev = null; setCtl('mouse'); wiiMsg('🎮 PC中継: ' + msg); } if (phn.on){ phn.on = false; setCtl(); } relay.offOk = false; xrStat('⚠ ' + msg); }
+function relayLost(msg){ if (window.RQRoom) RQRoom.lost(); if (wii.dev === fakeWii){ wii.dev = null; setCtl('mouse'); wiiMsg('🎮 PC中継: ' + msg); } if (phn.on){ phn.on = false; setCtl(); } relay.offOk = false; xrStat('⚠ ' + msg); }
 function relayClose(){ try { relay.conn && relay.conn.close(); } catch (e){} try { relay.peer && relay.peer.destroy(); } catch (e){} relay.conn = relay.peer = null; }
 function relayConnect(code){
   if (typeof Peer === 'undefined'){ xrStat('❌ PeerJS を読み込めませんでした（ネット接続を確認）'); return; }
@@ -3207,8 +3213,15 @@ function relayData(m){
       localStorage.setItem(BC_KEY, m.body); if (m.dual) localStorage.setItem(DUAL_KEY, m.dual); else localStorage.removeItem(DUAL_KEY); } catch (e){}
     relay.raw = true;
     if (changed || bc.state !== 'locked'){ relay.bossDone = null; bc.state = 'off'; bc.triedLoad = false; dual.state = 'off'; dual.triedLoad = false; }   // 次のフレームで bcLoadSaved が読み込む
-  } else if (m.t === 'cal'){ if (m.ok) relay.boss = { x:m.C.x, z:m.C.z, cid:m.cid || 0 }; }
-  else if (m.t === 'feet'){ if (m.ok && bc.state === 'locked'){ bcSetFeet(new THREE.Vector3(m.x, 0, m.z)); relay.feetT = performance.now(); } }
+  }
+  // cal / feet：部屋モード（hub が決めたボスの位置・大きさ、PCのカメラで見た足の位置）。スライムレイド・ガンナーと共通（common/room-mode.js）
+  else if (m.t === 'cal' || m.t === 'feet'){ if (window.RQRoom) RQRoom.msg(m); if (m.t === 'cal') bossFitRoom(m); }
+}
+// ボスの大きさ：hub の「ボスの高さ」に合わせて体の縮尺と当たり判定（胴回り R）を変える。部屋モードでない時は元の 2.5m
+// （room-mode は R = 高さ/2 にするが、ヴォルグラムの R は胴回りなので、身長 2.5m で R 0.9 の割合に直す）
+function bossFitRoom(m){
+  const h = m && m.ok && m.bossH >= .4 ? +m.bossH : BOSS_H, k = h/BOSS_H;
+  bossBody.scale.setScalar(BOSS_H/2.5*k); R = .9*k;
 }
 function gogStatUpdate(){
   const els = document.querySelectorAll('.gogStat'), m = wii.mp;
@@ -3219,13 +3232,7 @@ function gogStatUpdate(){
   for (const el of els){ el.style.display = t ? 'block' : 'none'; if (el.textContent !== t) el.textContent = t; }
 }
 function relayStep(){
-  gogStatUpdate(); phoneTick();
-  if (!relay.raw) return;
-  const on = bc.state === 'locked';
-  $('roomStat').textContent = on ? `部屋モード: ON ✅ ボス ${(-HOVER).toFixed(1)}m 先・足 ${bcFeetOK() ? 'OK' : '見えていない'}` : '部屋モード: 読み込み中…（ゴーグルを開始すると読み込みます）';
-  if (on && relay.boss && relay.bossDone !== relay.boss){ relay.bossDone = relay.boss; setBossXZ(relay.boss.x, relay.boss.z); }   // 中継ページで決めたボスの位置
-  const now = performance.now();
-  if (head.on && on && !bcFeetOK() && window.RQLog && RQLog.on() && now - (relay.warnT || 0) > 4000){   /* ログ表示が ON の時だけ */ relay.warnT = now; popCam('PC: 足が見えていません（立って両方のカメラに全身を）', '#ff4d5e', .5, 2); }
+  gogStatUpdate(); phoneTick();   // 部屋モードの状態（#roomStat）・足が見えていない警告は common/room-mode.js が出す
 }
 $('rlGo').onclick = () => relayConnect($('rlCode').value);
 try { const c = localStorage.getItem('rqgun_code'); if (c) $('rlCode').value = c; } catch (e){}
@@ -3243,6 +3250,7 @@ requestAnimationFrame(loop);
 if (/[?&]start=1/.test(location.search)) setTimeout(() => dispatchEvent(new MouseEvent('mousedown', { button:0, clientX:innerWidth/2, clientY:innerHeight/2 })), 500);
 </script>
 <script>window.RQ_INTRO_OPTS = { squash:false, roar(){ bossRoar(); } };   // 降ってきた後はヴォルグラム自身の咆哮モーション・咆哮音</script>
+<script src="../common/room-mode.js"></script>   <!-- 部屋モード：hub のボスの位置・大きさ・足の位置（剣士・ガンナー・練習で共通）。ゴーグル中だけ使う -->
 <script src="../common/boss-intro.js"></script>   <!-- ボス登場の演出（警報 → BOSS BATTLE → 降ってくる → 咆哮 → 開始。スライムと共通）-->
 <script src="../common/sword-calib.js"></script>  <!-- 咆哮の後、剣のキャリブレーション窓 → 振って砕くと戦闘開始 -->
 <script src="../common/victory.js"></script>     <!-- 勝利のジングル -->
