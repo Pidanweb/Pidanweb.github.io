@@ -480,7 +480,7 @@ function rayM(o, FfromCam){   // 正規化画像座標 → 床との交点
   if (!o) return null;
   const c = new THREE.Vector3().applyMatrix4(FfromCam), d = new THREE.Vector3(o.fx, -o.fy, -1).transformDirection(FfromCam);
   if (d.y > -1e-4) return null;
-  const t = (BC_LIFT - c.y)/d.y; if (t <= 0 || t > 40) return null;
+  const t = ((o.lift ?? BC_LIFT) - c.y)/d.y; if (t <= 0 || t > 40) return null;   // lift: 見ている点の床からの高さ（かかと 3cm / くるぶし 8cm）
   const p = c.addScaledVector(d, t); p.y = 0; return p;
 }
 function loadCal(){
@@ -640,14 +640,20 @@ $('startBtn').onclick = async () => {
   $('startBtn').disabled = false; $('startBtn').textContent = '▶ カメラを開き直す';
 };
 
-// ランドマーク → かかとの正規化画像座標（剣版の bcObsFrom と同じ）
-function obsFrom(n, el, hf, loose){
+// ランドマーク → 足の正規化画像座標（剣版の bcObsFrom がもと）
+// 見つからないと、スマホ（ゴーグル）は自分がキャリブレーションの立ち位置にいるものとして描くしかない（ボスの距離・向きが一定になる）ので、
+// 両かかと → かかと片方 → くるぶし（床から約8cm）の順に、見えているもので位置を出す。kind は表示用
+function obsFrom(n, el, hf){
   const W_ = el.videoWidth, H_ = el.videoHeight; if (!W_) return null;
-  const vis = i => n[i].visibility === undefined ? 1 : n[i].visibility, v29 = vis(29), v30 = vis(30);
-  if ((loose ? Math.max(v29, v30) : Math.min(v29, v30)) < .5) return null;
-  const hi = loose && Math.min(v29, v30) < .5 ? [v29 >= v30 ? 29 : 30] : [29, 30];
+  const vis = i => n[i].visibility === undefined ? 1 : n[i].visibility, TH = .5;
+  let hi, lift = BC_LIFT, kind;
+  if (vis(29) >= TH && vis(30) >= TH){ hi = [29, 30]; kind = '両かかと'; }
+  else if (Math.max(vis(29), vis(30)) >= TH){ hi = [vis(29) >= vis(30) ? 29 : 30]; kind = 'かかと片方'; }
+  else if (vis(27) >= TH && vis(28) >= TH){ hi = [27, 28]; lift = .08; kind = 'くるぶし'; }
+  else if (Math.max(vis(27), vis(28)) >= TH){ hi = [vis(27) >= vis(28) ? 27 : 28]; lift = .08; kind = 'くるぶし片方'; }
+  else return null;
   const f = (W_/2)/Math.tan(hf*Math.PI/360), hm = k => hi.reduce((a, i) => a + n[i][k], 0)/hi.length;
-  return { fx:(hm('x')*W_ - W_/2)/f, fy:(hm('y')*H_ - H_/2)/f, u:hm('x'), v:hm('y') };
+  return { fx:(hm('x')*W_ - W_/2)/f, fy:(hm('y')*H_ - H_/2)/f, u:hm('x'), v:hm('y'), lift, kind };
 }
 // 2台の合成：各カメラの推定に「向きに強く・奥行きに弱い」誤差の楕円を付けて重み付き平均（剣版の dualFuse と同じ）
 function cov(c, p, h){
@@ -684,7 +690,7 @@ function camStep(k){
   c.last = v.currentTime;
   let r; try { r = c.lm.detectForVideo(v, performance.now()); } catch (e){ return; }
   const n = r.landmarks && r.landmarks[0]; c.n = n || null;
-  c.obs = n ? obsFrom(n, v, k === 'm' ? bc.hfov : dual.hfov, c.loose) : null;
+  c.obs = n ? obsFrom(n, v, k === 'm' ? bc.hfov : dual.hfov) : null;
   if (c.obs){
     const p = rayM(c.obs, k === 'm' ? bc.FfromCam : dual.FfromCam);
     if (p){ c.p = k === 'm' ? p : p.applyMatrix4(dual.FfromS); c.t = performance.now(); fuse(); }
@@ -693,8 +699,9 @@ function camStep(k){
   const cv = c.cv, x = cv.getContext('2d'), w = cv.width, h = cv.height;
   x.drawImage(v, 0, 0, w, h);
   if (n){ x.strokeStyle = '#5ee08a'; x.lineWidth = 3; x.beginPath(); for (const [a, b] of LINKS){ x.moveTo(n[a].x*w, n[a].y*h); x.lineTo(n[b].x*w, n[b].y*h); } x.stroke(); }
-  if (c.obs){ x.strokeStyle = '#7ae7ff'; x.lineWidth = 3; x.beginPath(); x.arc(c.obs.u*w, c.obs.v*h, 8, 0, 7); x.stroke(); }
-  else { x.fillStyle = '#ff4d5e'; x.font = 'bold 16px sans-serif'; x.fillText(n ? 'かかとが見えません' : '全身が見つかりません', 8, 22); }
+  if (c.obs){ x.strokeStyle = '#7ae7ff'; x.lineWidth = 3; x.beginPath(); x.arc(c.obs.u*w, c.obs.v*h, 8, 0, 7); x.stroke();
+    if (c.obs.kind !== '両かかと'){ x.fillStyle = '#ffd35a'; x.font = 'bold 16px sans-serif'; x.fillText('足: ' + c.obs.kind + 'で計算中（全身が映る所だと正確）', 8, 22); } }
+  else { x.fillStyle = '#ff4d5e'; x.font = 'bold 16px sans-serif'; x.fillText(n ? '足（かかと・くるぶし）が見えません → スマホのボスの位置がずれます' : '全身が見つかりません', 8, 22); }
   drawBossRing(k, x, w, h);
 }
 function drawMap(){
