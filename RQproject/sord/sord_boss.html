@@ -156,6 +156,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="../common/phone-sword.js"></script>   <!-- スマホコントローラーを剣にする判定（スライム・練習と共通）-->
+<script src="../common/phone-sword-pose.js"></script>   <!-- ゴーグル＋スマホの時、剣の見た目を手のスマホの向きどおりに（肩から腕の長さ 60cm）-->
 <script>
 // ===== RQ_project_sord_boss.html（統合版）=====
 // boss → hukan_boss → hukan_2cam_follow の改良をすべて含む。
@@ -2135,6 +2136,7 @@ function skPose(seg, k){
   return P0;
 }
 function updSword(dt){
+  const sc0 = sword.scale.x;
   const sbR = sb.ready && sbOK();
   if (sbR || mr.ready || P.counter > 0) steel.emissive.setHex(sbR ? 0xffd35a : mr.ready ? 0xb890ff : 0xff9a20); else steel.emissive.copy(hidGlow());
   let tx = .9 + mouse.nx*.3, ty = -1.1 + mouse.ny*.2, tz = -1.9, rx = -.95, rz = .3, ry = 0, rate = 14, sc = 1;
@@ -2155,6 +2157,16 @@ function updSword(dt){
   sword.rotation.x += (rx - sword.rotation.x)*k; sword.rotation.z += (rz - sword.rotation.z)*k;
   sword.rotation.y = ry;   // スピン角はそのまま適用（2πで元に戻る）
   sword.scale.setScalar(sword.scale.x + (sc - sword.scale.x)*Math.min(1, dt*20));
+  // ゴーグル＋スマホコントローラー：ソードスキルの動きの間以外は、剣を手のスマホの向きどおりに（common/phone-sword-pose.js）
+  // スキルが終わったら 0.15 秒くらいでなめらかに手の位置へ戻す
+  if (liveSwOn()){
+    if (an) liveSw.S.liveK = 0;
+    else if (liveSw.pose(dt, _swP, _swQ)){
+      const L = liveSw.S.liveK = Math.min(1, liveSw.S.liveK + dt*6), kk = L >= 1 ? 1 : Math.min(1, dt*20);
+      sword.position.lerp(_swP, kk); sword.quaternion.slerp(_swQ, kk);
+      sword.scale.setScalar(sc0 + (liveSw.P.scale - sc0)*Math.min(1, dt*20));
+    }
+  }
   gShield.visible = P.guard; shield.visible = P.par > 0 || P.armed; if (shield.visible){ const s = .6 + .5*Math.min(1, P.parAge/.1); shield.scale.setScalar(s); }
   updSwordL(dt, an);
 }
@@ -2317,6 +2329,12 @@ function usePhone(){
 }
 const phoneOn = () => ctl.mode === 'phone';
 function phoneSend(m){ try { if (relay.conn && relay.conn.open) relay.conn.send({ t:'pout', m }); } catch (e){} }
+// 剣の見た目を手のスマホの向きに合わせる（ゴーグル＋スマホコントローラーの時だけ。common/phone-sword-pose.js）
+// 向き合わせは キャリブレーション窓（水平に持った時と「剣の位置合わせ」の A）と、手動の正面合わせ（− / メニューの向き合わせ）で行う
+const _swHQ = new THREE.Quaternion(), _swP = new THREE.Vector3(), _swQ = new THREE.Quaternion();
+const liveSw = window.RQPhoneSwordPose ? RQPhoneSwordPose.create({ headQ:() => head.ok ? headQuat(_swHQ) : null }) : null;
+window.RQ_SWPOSE = liveSw;
+const liveSwOn = () => !!liveSw && phoneOn() && head.on && liveSw.ready();
 // キャリブレーション窓（common/sword-calib.js）から使う
 window.RQ_PHONE = {
   active:phoneOn,
@@ -2327,6 +2345,7 @@ window.RQ_PHONE = {
 function phoneFeed(m){
   if (phn.ps) phn.ps.P.debug = !!sk.dbg;   // ログ表示 ON の時は判定メモ（山 L=加速度 rate=切っ先の上がる速さ tip=切っ先の高さ / パリィ候補→取消）も出す
   phn.last = performance.now();
+  if (liveSw) liveSw.feed(m);   // 剣の見た目（向き）
   const ps = phn.ps, act = phoneOn() && state === 'play' && !menuOn;
   ps.S.guard = act && phn.a && !phn.aMask;   // A を押している間の振りは斬らない（Wii と同じ）
   const fc = phn.flat = ps.flatCheck(m);
@@ -2355,6 +2374,7 @@ function phoneBtn(m){
   const k = m.k, v = !!m.v, now = performance.now();
   if (k === 'a'){ if (v && !phn.a) phn.aT = now; phn.a = v; if (!v) phn.aMask = false; }
   if (!phoneOn() || !v) return;
+  if (window.RQ_CALIB_KEY && RQ_CALIB_KEY(k)) return;   // キャリブレーション窓の「剣の位置合わせ」（↑↓ 長さ / ←→ 左右 / A 決定）
   if (window.rqGogMenu && rqGogMenu.press(k)) return;   // ゴーグル中のメニュー（HOME で開閉・十字キー・A・B）
   if (k === 'home'){ toggleMenu(); return; }
   if (k === 'minus'){ if (head.on) headRecenter(); return; }
@@ -2366,7 +2386,7 @@ function phoneTick(){
   phn.menuWas = menuOn;
   if (!phn.on) return;
   // スマホの画面：戦闘中（演出・キャリブレーションを含む）は「HOME / A」だけ、それ以外（タイトル・メニュー）は元の画面
-  const want = phoneOn() && (state === 'play' || state === 'intro') && !menuOn ? 'play' : 'full', now = performance.now();
+  const want = phoneOn() && (state === 'play' || state === 'intro') && !menuOn && !window.RQ_PHONE_PAD ? 'play' : 'full', now = performance.now();
   if (want !== phn.mode || now - phn.modeT > 2000){ phn.mode = want; phn.modeT = now; phoneSend({ t:'mode', v:want }); }
 }
 // 構え・溜めの表示に使う「今の静止と切っ先の向き」（Wii / スマホ どちらか）
@@ -3060,6 +3080,7 @@ function headRecenter(){
   headQuat(head.q); H_E.setFromQuaternion(head.q, 'YXZ');
   const rr = window.RQRoom ? RQRoom.recenter(H_E, head.auto) : { psi:0, msg:'正面を合わせました' };
   H_YAW.setFromAxisAngle(H_Y, rr.psi - H_E.y); head.need0 = false;
+  if (!head.auto && liveSw && phoneOn()) liveSw.alignForward();   // 手動の時は剣の向きも（剣の先を正面に向けて押す。真上・真下に向いている時は合わせない）
   if (!head.auto || rr.ok) popCam(rr.msg, rr.ok ? '#5fe07a' : '#7ae7ff', .7, rr.ok ? 1.6 : 1.2);
 }
 function headApply(sh){
