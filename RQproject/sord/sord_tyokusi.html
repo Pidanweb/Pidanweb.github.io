@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>RQ 剣士 実験：線を斬る（sord_tyokusi）</title>
+<!--
+=====================================================================
+  実験ページ：剣をスマホの向きと同期させて、的に見える「線」を斬る（sord_tyokusi.html）
+  ゴーグルモード ＋ スマホコントローラー専用。うまくいったら本編（sord_boss / sord_slime）へ移す前提の試作。
+
+  つなぎ方（いつもと同じ）
+    PC     : setup/hub.html を開く（6桁のコードが出る）
+    手のスマホ: setup/phone_ctrl.html でコードを入れて「接続」
+    ゴーグル : このページを開いて、同じコードで「ゴーグル開始」（goggle.html の枠の中で開いても自動で始まる）
+
+  手のスマホのボタン
+    A    … 向き合わせ：スマホの先（上の端）を的の真ん中に向けて押す。最初に1回と、ずれてきた時に
+    B    … 次の線
+    −    … 正面合わせ（ゴーグルの向き。剣の向き合わせもいっしょにずらすので、押し直しは要らない）
+    ＋    … 剣先の延長線と、的に当たっている点の表示 ON / OFF
+    HOME … 説明の表示 ON / OFF
+    ↑ ↓  … 先読み（通信の遅れを、回っている速さから先回りして埋める ms）
+    ← →  … 判定の幅（線からこの距離以内をなぞったら「なぞった」とみなす cm）
+
+  しくみ
+    ・剣の向き  … 手のスマホの deviceorientation（{t:'pm'} の o）。上下の傾き・ひねりは重力が基準なのでそのまま正しい。
+                  左右の向き（方位）だけはスマホごとに基準が違うので、A の向き合わせで1回そろえる
+    ・剣の位置  … 向きだけから、肩→肘→手の位置を推測する（腕モデル）。前に向ければ手が前へ、振り上げれば上へ
+    ・遅れ対策  … 届いた向きを「今回っている速さ × (届いてからの時間 ＋ 先読み)」だけ先へ回して表示
+    ・斬る判定  … 剣先の延長線が的に当たる点を、振り始めから振り終わりまで記録して、線と比べる
+                  （なぞった長さ・線からのずれ・振った向き）。判定は先読みしない元の値で行う
+    ・切断      … 線を通る面で的を2つに切って（three.js のクリッピング面）、左右に崩す
+
+  ?sim=1 … スマホなしの動作確認（自動で振る。PC のブラウザで見られる）。&sbs=1 で2画面表示
+=====================================================================
+-->
+<script src="../common/routes.js"></script>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#e8fbff;font:15px sans-serif;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+  canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+  #vid{position:fixed;left:0;top:0;width:32px;height:24px;opacity:.01;z-index:-1;pointer-events:none}
+  #panel{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:rgba(0,8,12,.9);overflow:auto}
+  #panel .box{max-width:520px;margin:16px;padding:16px 18px;border:1px solid #7ae7ff66;border-radius:12px;background:#061418}
+  #panel h1{font-size:19px;color:#7ae7ff;margin:0 0 6px}
+  #panel p{margin:6px 0;line-height:1.6;color:#bfe6ff;font-size:14px}
+  #panel label{display:block;margin-top:10px}
+  #panel input[type=text]{width:7em;font:bold 22px monospace;letter-spacing:4px;text-align:center;background:#0d2a30;color:#7ae7ff;border:1px solid #7ae7ff88;border-radius:8px;padding:6px}
+  #panel button{background:#0d2a30;color:#7ae7ff;border:1px solid #7ae7ff88;border-radius:8px;padding:10px 14px;font:inherit;cursor:pointer}
+  #gogGo{width:100%;margin-top:14px;font-size:17px!important;color:#5fe07a!important;border-color:#5fe07a88!important}
+  #xrStat{margin-top:8px;font-size:13px;color:#ffd35a;min-height:1.2em}
+  #panel small{display:block;color:#9fdcea;font-size:12px;line-height:1.6;margin-top:10px}
+  #gogBar{position:fixed;top:4px;left:50%;transform:translateX(-50%);z-index:31;display:none;gap:8px}
+  #gogBar button{background:#000a;color:#7ae7ff;border:1px solid #7ae7ff55;border-radius:14px;padding:4px 12px;font:12px sans-serif;opacity:.7}
+  #err{position:fixed;left:8px;bottom:8px;z-index:40;max-width:90vw;padding:6px 8px;background:#300a;color:#ff9aa5;font:12px monospace;white-space:pre-wrap;display:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<video id="vid" playsinline muted autoplay></video>
+<div id="panel"><div class="box">
+  <h1>⚔ 実験：線を斬る</h1>
+  <p>手のスマホの向きに剣を合わせて、的に浮かぶ線を剣先でなぞるように斬る実験です。ゴーグル ＋ スマホコントローラー専用。</p>
+  <label>PC中継のコード <input type="text" id="rlCode" inputmode="numeric" maxlength="6" placeholder="000000"></label>
+  <label><input type="checkbox" id="xrPass" checked> 背景にカメラの映像を出す</label>
+  <label><input type="checkbox" id="xrSbs" checked> 2画面（ゴーグル）</label>
+  <button id="gogGo">▶ ゴーグル開始</button>
+  <div id="xrStat"></div>
+  <small>始まったら：手のスマホの先を的の真ん中に向けて <b>A</b>（向き合わせ）→ 線をなぞるように振る。<br>
+  B 次の線 / − 正面合わせ / ＋ 延長線の表示 / HOME 説明 / ↑↓ 先読み / ←→ 判定の幅</small>
+</div></div>
+<div id="gogBar"><button id="gogAlign">正面合わせ</button><button id="gogExit">✕ 終了</button></div>
+<pre id="err"></pre>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+// ===================================================================
+//  共通
+// ===================================================================
+const $ = id => document.getElementById(id);
+const D2R = Math.PI/180, R2D = 180/Math.PI;
+const SIM = /[?&]sim=1/.test(location.search);
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const LS = {
+  get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e){ return d; } },
+  set(k, v){ try { localStorage.setItem(k, v); } catch (e){} },
+};
+const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+const yawOf = v => Math.atan2(-v.x, -v.z);   // 水平の向き（-Z が 0、左回りが +）
+function showErr(e){ const el = $('err'); el.textContent = String(e && (e.stack || e.message) || e).slice(0, 600); el.style.display = 'block'; console.error(e); }
+addEventListener('error', e => showErr(e.error || e.message));
+
+// ---- 設定（↑↓ ←→ で変えた値はこのスマホに保存）----
+const P = {
+  pred: clamp(+LS.get('rq_tyk_pred', 40) || 0, 0, 120),     // 先読み ms
+  tol: clamp(+LS.get('rq_tyk_tol', .08) || .08, .03, .2),    // 判定の幅 m
+  cover: .7,          // 線の何割をなぞれば成功か
+  angTol: 25,         // 振った向きと線の向きの差がこれ以内（度）
+  swOn: 220, swOff: 110, swHold: 120, swMax: 1500, swPre: 100,   // 振りの始まり / 終わり（剣の回る速さ deg/s, ms）
+  beam: LS.get('rq_tyk_beam', '1') === '1',
+  eyeH: 1.55,         // 目の高さ m
+  D: 2.2,             // 的までの距離 m（的の中心の軸まで）
+  R: .4,              // 的（巻き藁）の半径 m
+  y0: .25, y1: 1.95,  // 的の藁の部分の高さ m
+};
+const G = { on:false, sbs:false, help:true, bodyYaw:0, wl:null, score:0, tries:0, last:'' };
+
+// ===================================================================
+//  three.js
+// ===================================================================
+const renderer = new THREE.WebGLRenderer({ canvas:$('c'), antialias:true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
+renderer.localClippingEnabled = true;   // 切断（クリッピング面）
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, 1, .03, 200);
+const EYE = new THREE.Vector3(0, P.eyeH, 0);
+camera.position.copy(EYE); scene.add(camera);
+scene.add(new THREE.AmbientLight(0xffffff, .75));
+{ const dl = new THREE.DirectionalLight(0xffffff, .9); dl.position.set(1.5, 3, 2.5); scene.add(dl); }
+const grid = new THREE.GridHelper(8, 16, 0x7ae7ff, 0x7ae7ff); grid.material.transparent = true; grid.material.opacity = .12; scene.add(grid);
+
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+const QI = new THREE.Quaternion();
+const Q1 = new THREE.Quaternion(-Math.sqrt(.5), 0, 0, Math.sqrt(.5));   // 端末の座標 → three.js（DeviceOrientationControls と同じ）
+const _e = new THREE.Euler(), _qz = new THREE.Quaternion(), _qy = new THREE.Quaternion();
+
+// ---- 背景のカメラ映像（スマホカメラの画角どおりの板を視線の先に貼る）----
+const vid = $('vid'), cam = { stream:null, tex:null, hfov:clamp(+LS.get('rqgun_camfov', 66) || 66, 40, 100) };
+const vplane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ depthTest:false, depthWrite:false }));
+vplane.renderOrder = -100; vplane.frustumCulled = false; vplane.visible = false; camera.add(vplane);
+async function openCam(){
+  if (cam.stream) return;
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:{ ideal:'environment' }, width:{ ideal:1280 }, height:{ ideal:720 } }, audio:false });
+    cam.stream = s; vid.srcObject = s; try { await vid.play(); } catch (e){}
+    cam.tex = new THREE.VideoTexture(vid); cam.tex.minFilter = cam.tex.magFilter = THREE.LinearFilter; cam.tex.generateMipmaps = false;
+    vplane.material.map = cam.tex; vplane.material.needsUpdate = true;
+  } catch (e){ popup('カメラを開けませんでした', '#ff4d5e', 2); }
+}
+function closeCam(){ if (cam.stream) cam.stream.getTracks().forEach(t => t.stop()); cam.stream = null; vplane.visible = false; }
+function vplaneUpdate(){
+  const on = G.on && $('xrPass').checked && !!cam.tex && vid.videoWidth > 0;
+  if (on && vid.paused) vid.play().catch(() => {});   // iPhone: 止められたら再生し直す
+  vplane.visible = on; grid.visible = !on; if (!on) return;
+  const a = vid.videoWidth/vid.videoHeight, d = 60, L = 2*d*Math.tan(cam.hfov*D2R/2);
+  if (a >= 1) vplane.scale.set(L, L/a, 1); else vplane.scale.set(L*a, L, 1);
+  vplane.position.set(0, 0, -d);
+}
+
+// ===================================================================
+//  画面に付く表示（HUD・ポップアップ）。カメラの子の板に描くので、ゴーグルの左右どちらにも出る
+// ===================================================================
+function textBoard(w, h, pw, y){
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const tex = new THREE.CanvasTexture(cv);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(pw, pw*h/w), new THREE.MeshBasicMaterial({ map:tex, transparent:true, depthTest:false, depthWrite:false }));
+  m.position.set(0, y, -1.6); m.renderOrder = 999; m.frustumCulled = false; camera.add(m);
+  return { cv, cx:cv.getContext('2d'), tex, m, key:'' };
+}
+const hud = textBoard(1024, 300, .9, -.5), pop = textBoard(1024, 160, .95, .36);
+const popS = { t:0, dur:0, text:'', col:'' };
+function popup(text, col = '#7ae7ff', dur = 1.4){ popS.text = text; popS.col = col; popS.dur = dur; popS.t = performance.now(); pop.key = ''; }
+function popDraw(now){
+  const k = (now - popS.t)/1000, on = popS.text && k < popS.dur;
+  pop.m.visible = !!on; if (!on) return;
+  pop.m.material.opacity = k > popS.dur - .3 ? Math.max(0, (popS.dur - k)/.3) : 1;
+  const key = popS.text + popS.col; if (key === pop.key) return; pop.key = key;
+  const { cx, cv } = pop; cx.clearRect(0, 0, cv.width, cv.height);
+  cx.textAlign = 'center'; cx.textBaseline = 'middle'; let fs = popS.text.length <= 2 ? 130 : 64; cx.font = `900 ${fs}px sans-serif`;
+  while (fs > 28 && cx.measureText(popS.text).width > cv.width - 40){ fs -= 4; cx.font = `900 ${fs}px sans-serif`; }   // 長い文は小さく
+  cx.lineWidth = 10; cx.strokeStyle = 'rgba(0,0,0,.75)'; cx.strokeText(popS.text, cv.width/2, cv.height/2);
+  cx.shadowColor = popS.col; cx.shadowBlur = 18; cx.fillStyle = popS.col; cx.fillText(popS.text, cv.width/2, cv.height/2);
+  pop.tex.needsUpdate = true;
+}
+function hudDraw(){
+  const fresh = handFresh();
+  const L = [];
+  L.push([`📱 ${fresh ? H.hz + '回/秒' : 'データなし'}   PC ${relay.conn && relay.conn.open ? '✅' : SIM ? '（シミュレーション）' : '❌'}   向き合わせ: ${AL.ok ? '済' : '未（A）'}`, fresh && AL.ok ? '#bfe6ff' : '#ffd35a']);
+  if (fresh && H.noO) L.push(['⚠ 手のスマホの向き（orientation）が届いていません', '#ff4d5e']);
+  L.push([`成功 ${G.score} / ${G.tries}   ${G.last}`, '#ffffff']);
+  if (G.help){
+    L.push([`先読み ${P.pred}ms（↑↓）   判定の幅 ${Math.round(P.tol*100)}cm（←→）   延長線 ${P.beam ? 'ON' : 'OFF'}（＋）`, '#9fdcea']);
+    L.push(['A 向き合わせ   B 次の線   − 正面合わせ   HOME 説明を隠す', '#9fdcea']);
+  }
+  const key = L.map(l => l.join()).join('|'); if (key === hud.key) return; hud.key = key;
+  const { cx, cv } = hud; cx.clearRect(0, 0, cv.width, cv.height);
+  cx.fillStyle = 'rgba(2,10,16,.45)'; cx.beginPath(); cx.roundRect ? cx.roundRect(4, 4, cv.width - 8, 22 + L.length*54, 18) : cx.rect(4, 4, cv.width - 8, 22 + L.length*54); cx.fill();
+  cx.textAlign = 'center'; cx.textBaseline = 'top';
+  L.forEach(([t, c], i) => { cx.font = (i === 0 ? 'bold ' : '') + '36px sans-serif'; cx.fillStyle = c; cx.fillText(t, cv.width/2, 18 + i*54, cv.width - 30); });
+  hud.tex.needsUpdate = true;
+}
+
+// ===================================================================
+//  剣（実寸：刃 約0.9m）。原点＝握りの中心、+Y＝切っ先、Z＝刃の平らな面（スマホの画面の向き）
+// ===================================================================
+const sword = new THREE.Group(); scene.add(sword);
+{
+  const steel = new THREE.MeshStandardMaterial({ color:0xdff6ff, metalness:.8, roughness:.25, emissive:0x1d4a5c });
+  const gold = new THREE.MeshStandardMaterial({ color:0xd8a23a, metalness:.7, roughness:.3, emissive:0x3a2a08 });
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(.045, .9, .012), steel); blade.position.y = .57;
+  const edge = new THREE.Mesh(new THREE.BoxGeometry(.008, .9, .016), new THREE.MeshBasicMaterial({ color:0x7ae7ff })); edge.position.y = .57;
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(.032, .12, 4), steel); tip.position.y = 1.08; tip.rotation.y = Math.PI/4; tip.scale.z = .3;
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(.2, .025, .04), gold); guard.position.y = .1;
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(.016, .016, .2, 10), new THREE.MeshStandardMaterial({ color:0x4a2a1a })); grip.position.y = -.01;
+  const pommel = new THREE.Mesh(new THREE.SphereGeometry(.025, 12, 10), gold); pommel.position.y = -.13;
+  sword.add(blade, edge, tip, guard, grip, pommel);
+}
+sword.visible = false;
+const TIP_LEN = 1.14;
+// 剣先の延長線と、的に当たっている点
+const beam = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]),
+  new THREE.LineBasicMaterial({ color:0x9fe9ff, transparent:true, opacity:.45, blending:THREE.AdditiveBlending, depthWrite:false }));
+beam.frustumCulled = false; scene.add(beam);
+const dot = new THREE.Mesh(new THREE.SphereGeometry(.018, 12, 10), new THREE.MeshBasicMaterial({ color:0xffffff, transparent:true, opacity:.9, depthTest:false }));
+dot.renderOrder = 20; scene.add(dot);
+
+// ===================================================================
+//  的（巻き藁）と線
+// ===================================================================
+const strawTex = (() => {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256; const x = c.getContext('2d');
+  x.fillStyle = '#c9a96a'; x.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 260; i++){ const h = 40 + Math.random()*20, l = 45 + Math.random()*25; x.strokeStyle = `hsl(${h},45%,${l}%)`; x.lineWidth = 1 + Math.random()*2; const px = Math.random()*256; x.beginPath(); x.moveTo(px, 0); x.lineTo(px + (Math.random() - .5)*6, 256); x.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 2); return t;
+})();
+const T = { g:null, pos:new THREE.Vector3(0, 0, -P.D), line:null, lineG:null, cut:false, respawn:0 };
+function makeDummy(){
+  const g = new THREE.Group();
+  const straw = new THREE.MeshStandardMaterial({ color:0xb8a27a, map:strawTex, roughness:.95 });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(P.R, P.R, P.y1 - P.y0, 48, 1), straw); body.position.y = (P.y0 + P.y1)/2; g.add(body);
+  const rope = new THREE.MeshStandardMaterial({ color:0x6b4a2a, roughness:.8 });
+  for (const y of [.42, 1.0, 1.62]){ const r = new THREE.Mesh(new THREE.TorusGeometry(P.R + .006, .016, 8, 48), rope); r.rotation.x = Math.PI/2; r.position.y = y; g.add(r); }
+  const wood = new THREE.MeshStandardMaterial({ color:0x5a3b22, roughness:.8 });
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(.05, .05, .22, 12), wood); post.position.y = .14; g.add(post);
+  const base = new THREE.Mesh(new THREE.BoxGeometry(.7, .06, .7), wood); base.position.y = .03; g.add(base);
+  return g;
+}
+// 線：的の正面から見た平面の座標 (u = 横 m, v = 高さ m)。表示は円柱の表面に貼る
+const surf = (u, v, off = .004) => new THREE.Vector3(u, v, Math.sqrt(Math.max(0, P.R*P.R - u*u)) + off);
+function newLine(){
+  for (let k = 0; k < 80; k++){
+    const th = Math.random()*Math.PI, L = .5 + Math.random()*.3, cu = (Math.random() - .5)*.16, cv = 1.0 + Math.random()*.5;
+    const dx = Math.cos(th)*L/2, dy = Math.sin(th)*L/2, A = { u:cu - dx, v:cv - dy }, B = { u:cu + dx, v:cv + dy };
+    if (Math.abs(A.u) < P.R*.9 && Math.abs(B.u) < P.R*.9 && Math.min(A.v, B.v) > .45 && Math.max(A.v, B.v) < 1.85) return { A, B };
+  }
+  return { A:{ u:-.25, v:1.1 }, B:{ u:.25, v:1.35 } };
+}
+function makeLineMesh(ln){
+  const pts = []; for (let i = 0; i <= 40; i++){ const k = i/40; pts.push(surf(ln.A.u + (ln.B.u - ln.A.u)*k, ln.A.v + (ln.B.v - ln.A.v)*k)); }
+  const curve = new THREE.CatmullRomCurve3(pts), g = new THREE.Group();
+  const core = new THREE.Mesh(new THREE.TubeGeometry(curve, 64, .009, 6), new THREE.MeshBasicMaterial({ color:0x0a0a12 }));
+  const glow = new THREE.Mesh(new THREE.TubeGeometry(curve, 64, .026, 8), new THREE.MeshBasicMaterial({ color:0x6fe0ff, transparent:true, opacity:.5, depthWrite:false }));
+  glow.userData.glow = true; g.add(glow, core); return g;
+}
+function disposeTree(o){ o.traverse(m => { if (m.geometry) m.geometry.dispose(); if (m.material) m.material.dispose(); }); }
+function spawn(){
+  if (T.g){ scene.remove(T.g); disposeTree(T.g); }
+  T.g = makeDummy(); T.g.position.copy(T.pos); scene.add(T.g);
+  T.line = newLine(); T.lineG = makeLineMesh(T.line); T.g.add(T.lineG);
+  T.cut = false; T.respawn = 0;
+}
+
+// 剣先の延長線（世界座標の光線）→ 的の (u, v)。on = 藁の表面に当たった。外れた時は的の軸を通る面で測る
+function hitUV(o, d){
+  const ox = o.x - T.pos.x, oy = o.y - T.pos.y, oz = o.z - T.pos.z, R = P.R;
+  const a = d.x*d.x + d.z*d.z, b = 2*(ox*d.x + oz*d.z), c = ox*ox + oz*oz - R*R;
+  if (a > 1e-9){
+    const disc = b*b - 4*a*c;
+    if (disc >= 0){ const t = (-b - Math.sqrt(disc))/(2*a); if (t > 0){ const y = oy + d.y*t; if (y >= P.y0 && y <= P.y1) return { u:ox + d.x*t, v:y, on:true, t }; } }
+  }
+  if (d.z >= -1e-6) return null;
+  const t = -oz/d.z; if (!(t > 0)) return null;
+  return { u:ox + d.x*t, v:oy + d.y*t, on:false, t };
+}
+const uvWorld = (p, off = .006, out = new THREE.Vector3()) => (p.on ? out.copy(surf(p.u, p.v, off)) : out.set(p.u, p.v, 0)).add(T.pos);
+
+// ===================================================================
+//  ゴーグル（頭の向き = このスマホの deviceorientation）
+// ===================================================================
+const head = { on:false, ok:false, alpha:0, beta:0, gamma:0, yaw0:0, need0:true, q:new THREE.Quaternion() };
+const scrAngle = () => (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+function onOri(e){ if (e.alpha == null) return; head.alpha = e.alpha; head.beta = e.beta; head.gamma = e.gamma; head.ok = true; }
+function headQuat(out){
+  _e.set(head.beta*D2R, head.alpha*D2R, -head.gamma*D2R, 'YXZ');
+  return out.setFromEuler(_e).multiply(Q1).multiply(_qz.setFromAxisAngle(Z, -scrAngle()*D2R));
+}
+// 正面合わせ：今向いている方向を「的の方向（-Z）」にする。剣の向き合わせも同じだけずらす（体との関係は変わらないので A の押し直しは要らない）
+function headRecenter(quiet){
+  if (!head.ok){ head.need0 = true; return; }
+  headQuat(head.q); const f = new THREE.Vector3(0, 0, -1).applyQuaternion(head.q);
+  if (Math.hypot(f.x, f.z) < .2){ if (!quiet) popup('前を向いて押してください', '#ff4d5e'); return; }
+  const ny = -yawOf(f), dl = angDiff(ny, head.yaw0);
+  head.yaw0 = ny; AL.yaw += dl; G.bodyYaw += dl; head.need0 = false;
+  if (!quiet) popup('正面を合わせました', '#5fe07a', 1);
+}
+async function goggleStart(){
+  if (G.on) return;
+  audio();
+  try { const DOE = window.DeviceOrientationEvent; if (DOE && typeof DOE.requestPermission === 'function'){ if (await DOE.requestPermission() !== 'granted'){ xrStat('❌ 向きセンサーが許可されませんでした'); return; } } } catch (e){}
+  addEventListener('deviceorientation', onOri);
+  try { await Promise.race([document.documentElement.requestFullscreen({ navigationUI:'hide' }), new Promise(r => setTimeout(r, 800))]); } catch (e){}
+  G.sbs = $('xrSbs').checked;
+  if (G.sbs) try { await screen.orientation.lock('landscape'); } catch (e){}
+  try { navigator.wakeLock.request('screen').then(w => G.wl = w, () => {}); } catch (e){}
+  G.on = true; head.on = true; head.need0 = true;
+  $('panel').style.display = 'none'; $('gogBar').style.display = 'flex';
+  if (!relay.peer && !SIM){ const c = $('rlCode').value.replace(/\D/g, ''); if (c.length === 6) relayConnect(c); }
+  if ($('xrPass').checked) await openCam();
+  setTimeout(() => { if (!head.ok) popup('向きセンサーが取れません（https で開いていますか？）', '#ff4d5e', 3); }, 1500);
+}
+function goggleStop(){
+  G.on = false; head.on = false; G.sbs = false; removeEventListener('deviceorientation', onOri);
+  closeCam(); $('panel').style.display = 'flex'; $('gogBar').style.display = 'none';
+  try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e){}
+  try { screen.orientation.unlock(); } catch (e){}
+  try { G.wl && G.wl.release(); } catch (e){} G.wl = null;
+}
+document.addEventListener('visibilitychange', async () => { if (G.on && document.visibilityState === 'visible') try { G.wl = await navigator.wakeLock.request('screen'); } catch (e){} });
+const xrStat = t => $('xrStat').textContent = t;
+
+// ===================================================================
+//  手のスマホ（PC中継から {t:'pm'} が約60回/秒）
+// ===================================================================
+const H = { q:null, ts:0, arr:0, w:new THREE.Vector3(), key:'', ring:[], cnt:0, hz:0, noO:0, lastPm:0 };
+const AL = { yaw:0, ok:SIM };   // 剣の左右の向きの補正（A で決める）
+function devQuat(o, out = new THREE.Quaternion()){ _e.set(o[1]*D2R, o[0]*D2R, -o[2]*D2R, 'YXZ'); return out.setFromEuler(_e).multiply(Q1); }
+const worldQ = (qRaw, out = new THREE.Quaternion()) => out.copy(_qy.setFromAxisAngle(Y, AL.yaw)).multiply(qRaw);
+const handFresh = () => performance.now() - H.arr < 400 && !!H.q;
+setInterval(() => { H.hz = H.cnt; H.cnt = 0; }, 1000);
+
+const _dq = new THREE.Quaternion(), _wv = new THREE.Vector3();
+function onPm(m){
+  H.lastPm = performance.now(); H.cnt++;
+  if (!m.o || m.o[0] == null || m.o[1] == null){ H.noO = H.lastPm; return; }
+  H.noO = 0;
+  const key = m.o.join(); if (key === H.key) return; H.key = key;   // 向きが更新された時だけ
+  const q = devQuat(m.o);
+  // 回る速さ（体の座標。前回の向きとの差から。ジャイロの軸の対応が端末で違う問題を避けられる）
+  if (H.q && m.ts > H.ts){
+    const dt = (m.ts - H.ts)/1000;
+    if (dt < .1){
+      _dq.copy(H.q).invert().multiply(q); if (_dq.w < 0){ _dq.x = -_dq.x; _dq.y = -_dq.y; _dq.z = -_dq.z; _dq.w = -_dq.w; }
+      const ang = 2*Math.acos(Math.min(1, _dq.w)), s = Math.sqrt(Math.max(0, 1 - _dq.w*_dq.w));
+      if (s > 1e-6) _wv.set(_dq.x/s, _dq.y/s, _dq.z/s).multiplyScalar(ang/dt); else _wv.set(0, 0, 0);
+      H.w.lerp(_wv, .5);
+    } else H.w.set(0, 0, 0);
+  }
+  H.q = q; H.ts = m.ts; H.arr = performance.now();
+  H.ring.push({ ts:m.ts, q:q.clone() }); while (H.ring.length && m.ts - H.ring[0].ts > P.swPre + 40) H.ring.shift();
+  swingFeed(m.ts, q, H.w.length()*R2D);
+}
+
+// ---- 腕モデル：剣の向きから手の位置を推測（Daydream のコントローラーと同じ考え方）----
+//  肩は目の右下。肘は剣の回転の 45% だけ、前腕（肘→手）は剣と同じだけ回す。基準の構え＝剣を前に水平
+const SH = new THREE.Vector3(.19, -.2, .03), ELB = new THREE.Vector3(0, -.28, 0), FORE = new THREE.Vector3(0, 0, -.27);
+const QREST_INV = new THREE.Quaternion().setFromAxisAngle(X, Math.PI/2);
+const _qb = new THREE.Quaternion(), _qs = new THREE.Quaternion(), _qe = new THREE.Quaternion(), _va = new THREE.Vector3();
+function handPos(qW, bodyYaw, out = new THREE.Vector3()){
+  _qb.setFromAxisAngle(Y, bodyYaw);
+  _qs.copy(_qb).invert().multiply(qW).multiply(QREST_INV);   // 基準の構えからの回転（体の向きから見て）
+  _qe.copy(QI).slerp(_qs, .45);
+  out.copy(ELB).applyQuaternion(_qe).add(SH).add(_va.copy(FORE).applyQuaternion(_qs));
+  return out.applyQuaternion(_qb).add(EYE);
+}
+const dirOf = (qW, out = new THREE.Vector3()) => out.set(0, 1, 0).applyQuaternion(qW);
+
+// ---- A：向き合わせ。剣先の延長線が的の真ん中に当たるように、左右の向きだけ補正する ----
+function align(){
+  if (!handFresh()){ popup('手のスマホのデータが来ていません', '#ff4d5e'); return; }
+  const center = new THREE.Vector3(T.pos.x, 1.15, T.pos.z + P.R), qW = new THREE.Quaternion(), hand = new THREE.Vector3(), d = new THREE.Vector3();
+  for (let i = 0; i < 4; i++){   // 手の位置も向きで変わるので数回くり返す
+    worldQ(H.q, qW); handPos(qW, G.bodyYaw, hand); dirOf(qW, d);
+    if (Math.abs(d.y) > .85){ popup('剣を水平に近い向きにして押してください', '#ff4d5e', 1.8); return; }
+    AL.yaw += angDiff(yawOf(center.clone().sub(hand)), yawOf(d));
+  }
+  AL.ok = true; popup('向きを合わせました', '#5fe07a', 1.1); snd.ok();
+}
+
+// ===================================================================
+//  振りの記録と判定
+// ===================================================================
+let SW = null;
+function swingFeed(ts, q, spd){
+  if (!SW){
+    if (spd >= P.swOn){ SW = { t0:ts, lastHigh:ts, smp:H.ring.map(s => s), maxSp:spd, arr:performance.now() }; }
+    return;
+  }
+  SW.smp.push({ ts, q:q.clone() }); SW.arr = performance.now();
+  if (spd > SW.maxSp) SW.maxSp = spd;
+  if (spd >= P.swOff) SW.lastHigh = ts;
+  if (ts - SW.lastHigh >= P.swHold || ts - SW.t0 > P.swMax) swingEnd();
+}
+function swingEnd(){
+  const sw = SW; SW = null; if (!sw || sw.smp.length < 3) return;
+  if (T.cut) return;
+  if (!AL.ok){ popup('先に A で向き合わせ', '#ffd35a'); return; }
+  const path = swingPath(sw.smp), r = judge(T.line, path);
+  G.tries++;
+  showTrail(path, r.ok);
+  if (r.ok){ G.score++; G.last = `◎ なぞった ${Math.round(r.cover*100)}%  ずれ ${Math.round(r.meanD*100)}cm  向き ${Math.round(r.ang)}°`; cutTarget(); }
+  else { G.last = '× ' + r.why; popup(r.why, '#ff9a5a', 1.8); snd.miss(); }
+}
+// 記録した向きを 0.5° ごとに補間して、剣先の延長線が的に当たる点の列にする
+function swingPath(smp){
+  const out = [], q = new THREE.Quaternion(), qW = new THREE.Quaternion(), hand = new THREE.Vector3(), d = new THREE.Vector3();
+  const at = qr => { worldQ(qr, qW); handPos(qW, G.bodyYaw, hand); dirOf(qW, d); return hitUV(hand, d); };
+  for (let i = 1; i < smp.length && out.length < 6000; i++){
+    const a = smp[i - 1].q, b = smp[i].q, n = Math.max(1, Math.ceil(a.angleTo(b)*R2D/.5));
+    for (let k = 0; k < n; k++) out.push(at(q.copy(a).slerp(b, k/n)));
+  }
+  out.push(at(smp[smp.length - 1].q));
+  return out;
+}
+// 判定：線の近く（判定の幅以内）を通った点で「なぞった長さ」と「振った向き」を見る
+function judge(ln, path){
+  const A = ln.A, ex = ln.B.u - A.u, ey = ln.B.v - A.v, L = Math.hypot(ex, ey), ux = ex/L, uy = ey/L;
+  const BINS = 24, bins = new Uint8Array(BINS), near = [];
+  let minD = 1e9, sumD = 0;
+  for (const p of path){
+    if (!p) continue;
+    const rx = p.u - A.u, ry = p.v - A.v, s = (rx*ux + ry*uy)/L, sc = clamp(s, 0, 1);
+    const d = Math.hypot(p.u - (A.u + ex*sc), p.v - (A.v + ey*sc));
+    if (d < minD) minD = d;
+    if (d <= P.tol){ near.push({ s:sc, p }); bins[Math.min(BINS - 1, Math.floor(sc*BINS))] = 1; sumD += d; }
+  }
+  const cover = bins.reduce((a, b) => a + b, 0)/BINS;
+  if (!near.length) return { ok:false, cover:0, why:minD < 9 ? `線に届いていません（いちばん近くて ${Math.round(minD*100)}cm）` : '的に向いていません', minD };
+  const f = near[0].p, l = near[near.length - 1].p, vx = l.u - f.u, vy = l.v - f.v, vl = Math.hypot(vx, vy);
+  const ang = vl > 1e-6 ? Math.acos(Math.min(1, Math.abs(vx*ux + vy*uy)/vl))*R2D : 90;
+  const meanD = sumD/near.length;
+  const r = { cover, ang, meanD, minD, n:near.length, ok:false };
+  if (cover < P.cover) r.why = `なぞれた長さ ${Math.round(cover*100)}%（${Math.round(P.cover*100)}%必要）`;
+  else if (ang > P.angTol) r.why = `振った向きが線と ${Math.round(ang)}° ずれています`;
+  else r.ok = true;
+  return r;
+}
+
+// ---- 振った跡（的の上に 1.5 秒）----
+const fx = [];
+function showTrail(path, ok){
+  const pts = [], a = new THREE.Vector3(), b = new THREE.Vector3();
+  for (let i = 1; i < path.length; i++){ const p = path[i - 1], q = path[i]; if (p && q && p.on && q.on){ pts.push(uvWorld(p, .01, a).clone(), uvWorld(q, .01, b).clone()); } }
+  if (!pts.length) return;
+  const m = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color:ok ? 0x5fe07a : 0xff6a5a, transparent:true, opacity:1, depthTest:false }));
+  m.renderOrder = 18; scene.add(m); fx.push({ o:m, t:0, dur:1.5 });
+}
+
+// ---- 切断：線を通って正面向きの面で、的を2つに切る ----
+const halves = [];
+const _m4 = new THREE.Matrix4();
+function cutTarget(){
+  const ln = T.line, n = new THREE.Vector3(ln.B.v - ln.A.v, -(ln.B.u - ln.A.u), 0).normalize();   // 線の向き × Z
+  T.g.updateMatrixWorld(true);
+  const M0i = T.g.matrixWorld.clone().invert();
+  const P0 = new THREE.Plane().setFromNormalAndCoplanarPoint(n, new THREE.Vector3(ln.A.u, ln.A.v, 0)).applyMatrix4(T.g.matrixWorld);
+  for (const s of [1, -1]){
+    const h = T.g.clone(true), plane = new THREE.Plane(), base = s > 0 ? P0.clone() : P0.clone().negate();
+    h.traverse(o => { if (o.material){ o.material = o.material.clone(); o.material.clippingPlanes = [plane]; o.material.side = THREE.DoubleSide; o.material.transparent = true; o.userData.op = o.material.opacity; } });
+    const nw = base.normal.clone(), v = nw.clone().multiplyScalar(.35);
+    if (nw.y < -.3) v.y = 0;   // 下の半分は沈まない
+    if (nw.y > .3){ const down = new THREE.Vector3(0, -1, 0).projectOnPlane(nw).normalize(); v.addScaledVector(down, .9); }   // 上の半分は切り口に沿って滑り落ちる
+    const ax = new THREE.Vector3().crossVectors(Y, nw); const tilt = nw.y <= .3 && ax.length() > .2 ? ax.normalize() : null;   // 横・下の半分は足元を軸に外へ倒れる（上の半分は滑り落ちるだけ）
+    scene.add(h); halves.push({ h, plane, base, M0i, v, tilt, up:nw.y > .3, t:0 });
+  }
+  T.g.visible = false; T.cut = true; T.respawn = performance.now() + 1700;
+  // 斬った光
+  const len = .95, sl = new THREE.Mesh(new THREE.PlaneGeometry(len, .035), new THREE.MeshBasicMaterial({ color:0xffffff, transparent:true, opacity:1, blending:THREE.AdditiveBlending, depthWrite:false, depthTest:false, side:THREE.DoubleSide }));
+  sl.position.set((ln.A.u + ln.B.u)/2, (ln.A.v + ln.B.v)/2, P.R + .03).add(T.pos); sl.rotation.z = Math.atan2(ln.B.v - ln.A.v, ln.B.u - ln.A.u); sl.renderOrder = 19;
+  scene.add(sl); fx.push({ o:sl, t:0, dur:.45, grow:true });
+  popup('斬', '#ffffff', 1); snd.cut(); phoneSend({ t:'vib', ms:120 });
+}
+function halvesStep(dt){
+  for (let i = halves.length - 1; i >= 0; i--){
+    const H2 = halves[i]; H2.t += dt;
+    if (H2.up && H2.t > .12) H2.v.y -= 3*dt;
+    H2.h.position.addScaledVector(H2.v, dt);
+    if (H2.tilt && H2.t > .08) H2.h.quaternion.premultiply(_qy.setFromAxisAngle(H2.tilt, Math.min(2.2, .6 + H2.t*3)*dt));
+    H2.h.updateMatrixWorld(true);
+    H2.plane.copy(H2.base).applyMatrix4(_m4.multiplyMatrices(H2.h.matrixWorld, H2.M0i));   // 切り口の面も一緒に動かす
+    const k = clamp((H2.t - .9)/.7, 0, 1);
+    H2.h.traverse(o => { if (o.material) o.material.opacity = o.userData.op*(1 - k); });
+    if (H2.t > 1.6){ scene.remove(H2.h); H2.h.traverse(o => { if (o.material) o.material.dispose(); }); halves.splice(i, 1); }
+  }
+}
+function fxStep(dt){
+  for (let i = fx.length - 1; i >= 0; i--){
+    const f = fx[i]; f.t += dt; const k = f.t/f.dur;
+    f.o.material.opacity = Math.max(0, 1 - k);
+    if (f.grow) f.o.scale.set(1 + k*.6, 1 - k*.7, 1);
+    if (k >= 1){ scene.remove(f.o); f.o.geometry.dispose(); f.o.material.dispose(); fx.splice(i, 1); }
+  }
+}
+
+// ===================================================================
+//  音（効果音ファイルは使わず、その場で作る）
+// ===================================================================
+let actx = null;
+function audio(){ try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch (e){} return actx; }
+function tone(f, at, dur, peak, type = 'sine', f2){
+  const a = actx; if (!a) return; const t = a.currentTime + at, o = a.createOscillator(), g = a.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + dur + .05);
+}
+function noise(at, dur, peak, hp){
+  const a = actx; if (!a) return; const t = a.currentTime + at, n = a.createBuffer(1, Math.ceil(a.sampleRate*dur), a.sampleRate), d = n.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random()*2 - 1)*Math.pow(1 - i/d.length, 2);
+  const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain(); s.buffer = n; f.type = 'highpass'; f.frequency.value = hp; g.gain.value = peak;
+  s.connect(f); f.connect(g); g.connect(a.destination); s.start(t);
+}
+const snd = {
+  ok(){ tone(988, 0, .12, .12, 'triangle'); tone(1480, .08, .18, .1, 'triangle'); },
+  cut(){ noise(0, .35, .35, 1800); tone(1800, 0, .5, .08, 'sine', 500); tone(120, 0, .25, .25); },
+  miss(){ noise(0, .18, .12, 900); },
+};
+
+// ===================================================================
+//  PC中継（setup/hub.html）
+// ===================================================================
+const relay = { peer:null, conn:null };
+function relayClose(){ try { relay.conn && relay.conn.close(); } catch (e){} try { relay.peer && relay.peer.destroy(); } catch (e){} relay.conn = relay.peer = null; }
+function relayConnect(code){
+  if (typeof Peer === 'undefined'){ xrStat('❌ PeerJS を読み込めませんでした（ネット接続を確認）'); return; }
+  code = String(code || '').replace(/\D/g, ''); if (code.length !== 6){ xrStat('6桁のコードを入力してください'); return; }
+  relayClose(); xrStat('接続中…');
+  const peer = relay.peer = new Peer();
+  peer.on('open', () => {
+    const c = relay.conn = peer.connect('rqgun-' + code, { reliable:true, serialization:'json' });
+    c.on('open', () => { xrStat('✅ PCに接続しました'); LS.set('rqgun_code', code); c.send({ t:'hi' }); });
+    c.on('data', relayData);
+    c.on('close', () => { xrStat('⚠ PCとの接続が切れました'); popup('PCとの接続が切れました', '#ff4d5e', 2.5); });
+    c.on('error', e => xrStat('❌ 通信エラー ' + (e.type || e.message)));
+  });
+  peer.on('error', e => xrStat('❌ ' + (e.type === 'peer-unavailable' ? 'コードが見つかりません（PCで hub を開いていますか？）' : (e.type || e.message))));
+}
+function relayData(m){
+  if (!m) return;
+  if (m.t === 'pm') onPm(m);
+  else if (m.t === 'pbtn') onBtn(m);
+  else if (m.t === 'ctrl') popup(m.on ? '📱 スマホコントローラー: 接続' : '📱 スマホコントローラーが切れました', m.on ? '#5fe07a' : '#ff4d5e', 1.6);
+}
+function phoneSend(m){ try { if (relay.conn && relay.conn.open) relay.conn.send({ t:'pout', m }); } catch (e){} }
+
+// ---- ボタン（手のスマホ / PC で試す時はキーボードでも）----
+function press(k){
+  switch (k){
+    case 'a': align(); break;
+    case 'b': if (!T.cut){ spawn(); popup('次の線', '#7ae7ff', .8); } break;
+    case 'minus': headRecenter(false); break;
+    case 'plus': P.beam = !P.beam; LS.set('rq_tyk_beam', P.beam ? '1' : '0'); break;
+    case 'home': G.help = !G.help; break;
+    case 'up': P.pred = Math.min(120, P.pred + 10); LS.set('rq_tyk_pred', P.pred); popup(`先読み ${P.pred}ms`, '#9fdcea', .8); break;
+    case 'down': P.pred = Math.max(0, P.pred - 10); LS.set('rq_tyk_pred', P.pred); popup(`先読み ${P.pred}ms`, '#9fdcea', .8); break;
+    case 'right': P.tol = Math.min(.2, Math.round((P.tol + .01)*100)/100); LS.set('rq_tyk_tol', P.tol); popup(`判定の幅 ${Math.round(P.tol*100)}cm`, '#9fdcea', .8); break;
+    case 'left': P.tol = Math.max(.03, Math.round((P.tol - .01)*100)/100); LS.set('rq_tyk_tol', P.tol); popup(`判定の幅 ${Math.round(P.tol*100)}cm`, '#9fdcea', .8); break;
+  }
+}
+function onBtn(m){ if (m.v) press(m.k); }
+const KEYS = { a:'a', b:'b', m:'minus', p:'plus', h:'home', arrowup:'up', arrowdown:'down', arrowleft:'left', arrowright:'right' };
+addEventListener('keydown', e => { if (e.target && e.target.tagName === 'INPUT') return; const k = KEYS[e.key.toLowerCase()]; if (k){ press(k); e.preventDefault(); } });
+
+// ===================================================================
+//  ?sim=1：スマホなしで動作確認（的の中心を向く → 線の手前から先まで振る、をくり返す。3回に1回はわざと外す）
+// ===================================================================
+const sim = { last:0, ph:'aim', t:0, n:0, from:null, to:null };
+function simAimRaw(u, v, out){   // 剣先の延長線が (u, v) に当たる「手のスマホの生の向き」
+  const tgt = uvWorld({ u, v, on:Math.abs(u) < P.R }, 0), qW = new THREE.Quaternion().setFromAxisAngle(X, -Math.PI/2), hand = new THREE.Vector3(), d = new THREE.Vector3();
+  for (let i = 0; i < 3; i++){ handPos(qW, G.bodyYaw, hand); d.copy(tgt).sub(hand).normalize(); qW.setFromUnitVectors(Y, d); }
+  return out.copy(_qy.setFromAxisAngle(Y, -AL.yaw)).multiply(qW);
+}
+function simTick(now){
+  if (now - sim.last < 16) return; const dt = (now - sim.last)/1000; sim.last = now; sim.t += Math.min(dt, .05);
+  const ln = T.line, ease = k => k < .5 ? 2*k*k : 1 - Math.pow(-2*k + 2, 2)/2;
+  let u = 0, v = 1.15;
+  if (sim.ph === 'aim'){ if (sim.t > 1.0 && !T.cut){ sim.ph = 'pre'; sim.t = 0; sim.n++;
+      const f = Math.random() < .5, A = f ? ln.A : ln.B, B = f ? ln.B : ln.A, ex = B.u - A.u, ey = B.v - A.v, L = Math.hypot(ex, ey), miss = sim.n % 3 === 0 ? .16 : 0;
+      sim.from = { u:A.u - ex/L*.5 + ey/L*miss, v:A.v - ey/L*.5 - ex/L*miss }; sim.to = { u:B.u + ex/L*.5 + ey/L*miss, v:B.v + ey/L*.5 - ex/L*miss }; } }
+  else if (sim.ph === 'pre'){ const k = ease(Math.min(1, sim.t/.4)); u = sim.from.u*k; v = 1.15 + (sim.from.v - 1.15)*k; if (sim.t > .55){ sim.ph = 'swing'; sim.t = 0; } }
+  else if (sim.ph === 'swing'){ const k = ease(Math.min(1, sim.t/.12)); u = sim.from.u + (sim.to.u - sim.from.u)*k; v = sim.from.v + (sim.to.v - sim.from.v)*k; if (sim.t > .12){ sim.ph = 'hold'; sim.t = 0; } }
+  else if (sim.ph === 'hold'){ u = sim.to.u; v = sim.to.v; if (sim.t > .9){ sim.ph = 'back'; sim.t = 0; } }
+  else if (sim.ph === 'back'){ const k = ease(Math.min(1, sim.t/.5)); u = sim.to.u*(1 - k); v = sim.to.v + (1.15 - sim.to.v)*k; if (sim.t > .5){ sim.ph = 'aim'; sim.t = 0; } }
+  const q = simAimRaw(u + (Math.random() - .5)*.004, v + (Math.random() - .5)*.004, new THREE.Quaternion()).multiply(Q1.clone().invert());
+  _e.setFromQuaternion(q, 'YXZ');
+  onPm({ t:'pm', ts:now, o:[_e.y*R2D, _e.x*R2D, -_e.z*R2D] });
+}
+
+// ===================================================================
+//  毎フレーム
+// ===================================================================
+const _qd = new THREE.Quaternion(), _qp = new THREE.Quaternion(), _hand = new THREE.Vector3(), _dir = new THREE.Vector3(), _tip = new THREE.Vector3(), _hit = new THREE.Vector3();
+let W = 0, Hh = 0;
+function step(now, dt){
+  if (innerWidth !== W || innerHeight !== Hh){ W = innerWidth; Hh = innerHeight; renderer.setSize(W, Hh, false); }
+  if (SIM) simTick(now);
+  // 頭
+  if (head.on && head.ok){
+    if (head.need0) headRecenter(true);
+    headQuat(head.q); camera.quaternion.copy(_qy.setFromAxisAngle(Y, head.yaw0)).multiply(head.q);
+  }
+  // 体の向き：頭の左右の向きにゆっくりついていく（腕モデルの肩の位置）
+  const cy = yawOf(_dir.set(0, 0, -1).applyQuaternion(camera.quaternion));
+  G.bodyYaw += angDiff(cy, G.bodyYaw)*Math.min(1, dt*2);
+  // 振りの途中でデータが途切れたら、そこで振り終わり
+  if (SW && now - SW.arr > 300) swingEnd();
+  // 剣：届いた向き →（回る速さ ×（届いてからの時間 ＋ 先読み））だけ先へ回す → 左右の補正 → 腕モデル
+  const fresh = handFresh();
+  sword.visible = fresh; beam.visible = dot.visible = false;
+  if (fresh){
+    const t = Math.min(.15, Math.min(.1, (now - H.arr)/1000) + P.pred/1000), wl = H.w.length();
+    _qp.copy(H.q); if (wl > 1e-4) _qp.multiply(_qd.setFromAxisAngle(_va.copy(H.w).divideScalar(wl), wl*t));
+    worldQ(_qp, sword.quaternion); handPos(sword.quaternion, G.bodyYaw, _hand); sword.position.copy(_hand);
+    if (P.beam){
+      dirOf(sword.quaternion, _dir); _tip.copy(_hand).addScaledVector(_dir, TIP_LEN);
+      const h = T.cut ? null : hitUV(_hand, _dir);
+      if (h && h.t > TIP_LEN){ uvWorld(h, .012, _hit); dot.position.copy(_hit); dot.visible = true; dot.material.color.setHex(h.on ? 0xffffff : 0x88aacc); }
+      else _hit.copy(_tip).addScaledVector(_dir, 2.5);
+      const pa = beam.geometry.attributes.position; pa.setXYZ(0, _tip.x, _tip.y, _tip.z); pa.setXYZ(1, _hit.x, _hit.y, _hit.z); pa.needsUpdate = true; beam.visible = true;
+    }
+  }
+  // 的
+  if (T.cut && now >= T.respawn && !halves.length) spawn();
+  if (T.lineG) T.lineG.children.forEach(o => { if (o.userData.glow) o.material.opacity = .35 + .25*Math.sin(now/180); });
+  halvesStep(dt); fxStep(dt); vplaneUpdate(); popDraw(now);
+  if (now - (step.hudT || 0) > 150){ step.hudT = now; hudDraw(); }
+}
+function render(){
+  if (window.rqLens) rqLens(G.on && G.sbs);   // ゴーグルの円の窓（common/goggle-lens.js）
+  if (!(G.on && G.sbs) && !(SIM && /[?&]sbs=1/.test(location.search))){
+    renderer.setScissorTest(false); renderer.setViewport(0, 0, W, Hh);
+    camera.aspect = W/Hh; camera.updateProjectionMatrix(); renderer.setClearColor(0x000000, 1); renderer.render(scene, camera); return;
+  }
+  // 2画面：片目の映像の中心をレンズの中心に置く（sord_boss と同じ）
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, W, Hh); renderer.setClearColor(0x000000, 1); renderer.clear();
+  renderer.setScissorTest(true);
+  const vw = W/2, vh = Hh, ipd = .032; camera.aspect = vw/vh; camera.updateProjectionMatrix();
+  const p0 = camera.position.clone(), rgt = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+  for (const e of [-1, 1]){
+    camera.position.copy(p0).addScaledVector(rgt, e*ipd); camera.updateMatrixWorld();
+    if (window.rqEyeView) rqEyeView(renderer, e, W, Hh, vw, vh);
+    else { renderer.setViewport(e < 0 ? 0 : W/2, 0, vw, vh); renderer.setScissor(e < 0 ? 0 : W/2, 0, vw, vh); }
+    renderer.render(scene, camera);
+  }
+  camera.position.copy(p0); camera.updateMatrixWorld(); renderer.setScissorTest(false);
+}
+let last = performance.now();
+function loop(now){
+  requestAnimationFrame(loop);
+  const dt = Math.min(.05, Math.max(0, (now - last)/1000)); last = now;
+  try { step(now, dt); } catch (e){ showErr(e); }
+  try { render(); } catch (e){ showErr(e); }
+}
+
+// ===================================================================
+//  はじめ
+// ===================================================================
+spawn();
+$('rlCode').value = LS.get('rqgun_code', '');
+$('gogGo').onclick = goggleStart;
+$('gogExit').onclick = goggleStop;
+$('gogAlign').onclick = () => headRecenter(false);
+for (const ev of ['pointerdown', 'touchstart']) $('gogBar').addEventListener(ev, e => e.stopPropagation());
+if (SIM){ $('panel').style.display = 'none'; G.help = true; popup('シミュレーション（スマホなし）', '#ffd35a', 2.5); }
+requestAnimationFrame(loop);
+</script>
+<script src="../common/goggle-lens.js"></script>   <!-- ゴーグルの円の窓 -->
+<script src="../common/goggle-game.js"></script>   <!-- goggle.html の中で開かれた時だけ、自動でPC中継につないでゴーグル表示へ -->
+</body>
+</html>
