@@ -65,6 +65,15 @@
   #pA{position:relative}
   #pA i{position:absolute;pointer-events:none;background:repeating-linear-gradient(45deg,#ffffff08 0 8px,#0000 8px 16px);border:1px dashed #7ae7ff33}
   #pA i.l{left:0;top:0;bottom:0;width:var(--edgeX,16%)} #pA i.r{right:0;top:0;bottom:0;width:var(--edgeX,16%)} #pA i.b{left:0;right:0;bottom:0;height:var(--edgeB,7%)}
+  /* 魔法使いの時だけ（ゲームから {t:'mode', v:'play', lay:'wiz'}）：上の横長＝HOME / 下の左半分＝A（詠唱）/ 右半分＝G（ガード・パリィ）
+     左右に並べるので、握る手の当たる「外側の端」だけ無効（真ん中の境目は押せる）。幅はボタンの半分なので、画面の16% ＝ ボタンの32% */
+  #pA small.wiz{display:none}
+  body.wiz #play{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:16% 1fr;gap:0 3px}
+  body.wiz #pH{grid-column:1 / 3;grid-row:1} body.wiz #pA{grid-column:1;grid-row:2;font-size:88px} body.wiz #pG{display:grid;grid-column:2;grid-row:2;font-size:88px;border-bottom:none} body.wiz #pW{display:none}
+  body.wiz #pA small.sw, body.wiz #pA small.gun{display:none} body.wiz #pA small.wiz{display:block}
+  body.wiz #pA.on{background:radial-gradient(circle at 50% 55%,#e6b8ff,#6b2a8b 75%);color:#201}
+  body.wiz #pA i.l{width:32%} body.wiz #pA i.r{display:none} body.wiz #pG i.l{display:none} body.wiz #pG i.r{width:32%}
+  body.wiz #pG i.b{display:block;left:0;right:0;bottom:0;height:var(--edgeB,7%)} #pG i.b{display:none}
 </style>
 </head>
 <body>
@@ -86,9 +95,9 @@
   <section><details><summary>センサーの値</summary><div id="vals" style="margin-top:6px">—</div></details></section>
   <section><details><summary>ログ</summary><div id="log" style="margin-top:6px"></div></details></section>
   <small>スマホを縦に持ってWiiリモコンのように使います（Bは右端の縦長ボタン）。画面は点けたままに（自動で消えないようにしています）。iPhone は「接続」を押した時にモーションセンサーの許可が出ます。<br>
-  剣士で戦っている間は、画面が「上の横長＝HOME（メニュー）／残り全部＝A（ガード）」に切り替わります。ガンナーの時は上から「HOME／G（ガード）／◀▶ 武器／A（撃つ）」です。メニューを開くと元の画面に戻ります。</small>
+  剣士で戦っている間は、画面が「上の横長＝HOME（メニュー）／残り全部＝A（ガード）」に切り替わります。ガンナーの時は上から「HOME／G（ガード）／◀▶ 武器／A（撃つ）」、魔法使いの時は「上＝HOME／左＝A（詠唱）・右＝G（ガード）」です。メニューを開くと元の画面に戻ります。</small>
 </main>
-<div id="play"><div id="pH">⌂ HOME（メニュー）</div><div id="pG"><i class="l"></i><i class="r"></i><div>G<small>押している間ガード<br>押しながら振り上げ＝パリィ</small></div></div><div id="pW"><div id="pWL">◀ 武器</div><div id="pWR">武器 ▶</div></div><div id="pA"><i class="l"></i><i class="r"></i><i class="b"></i><div>A<small class="sw">押している間ガード<br>押しながら振り上げ＝パリィ ／ 離して振る＝斬る</small><small class="gun">押す＝撃つ（P90は押している間連射）<br>縦に立てる＝リロード（黄色でA）</small></div></div></div>
+<div id="play"><div id="pH">⌂ HOME（メニュー）</div><div id="pG"><i class="l"></i><i class="r"></i><i class="b"></i><div>G<small>押している間ガード<br>押しながら<br>振り上げ＝パリィ</small></div></div><div id="pW"><div id="pWL">◀ 武器</div><div id="pWR">武器 ▶</div></div><div id="pA"><i class="l"></i><i class="r"></i><i class="b"></i><div>A<small class="sw">押している間ガード<br>押しながら振り上げ＝パリィ ／ 離して振る＝斬る</small><small class="gun">押す＝撃つ（P90は押している間連射）<br>縦に立てる＝リロード（黄色でA）</small><small class="wiz">押している間<br>詠唱（呪文を唱える）</small></div></div></div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -170,7 +179,9 @@ function bindBtn(el, k, accept){
 const PALM = 60;   // 接地面がこれ（CSS px）より大きいタッチは手のひらとみなす（測れない端末は 0 や 1 になるので無視される）
 function pAccept(e, el){
   const r = el.getBoundingClientRect(), x = (e.clientX - r.left)/r.width, y = (e.clientY - r.top)/r.height, nm = el.id === 'pG' ? 'G' : 'A';
-  if (x < .16 || x > .84 || (nm === 'A' && y > .93)){ log(nm + ': 端のタッチは無視しました（握る手）'); return false; }
+  // 魔法使い（A と G が左右）：画面の外側の端（画面幅の16%）と下の端だけ無効。真ん中の境目は押せる
+  const sx = e.clientX/(innerWidth || 1), edge = lay === 'wiz' ? sx < .16 || sx > .84 || y > .93 : x < .16 || x > .84 || (nm === 'A' && y > .93);
+  if (edge){ log(nm + ': 端のタッチは無視しました（握る手）'); return false; }
   if (e.pointerType === 'touch' && (e.width > PALM || e.height > PALM)){ log(`${nm}: 大きいタッチは無視しました（${Math.round(e.width)}×${Math.round(e.height)}）`); return false; }
   return true;
 }
@@ -187,14 +198,15 @@ bindBtn($('bA'), 'a'); bindBtn($('bB'), 'b'); bindBtn($('bM'), 'minus'); bindBtn
 bindBtn($('pA'), 'a', pAccept); bindBtn($('pG'), 'g', pAccept); bindBtn($('pH'), 'home'); bindBtn($('pWL'), 'left'); bindBtn($('pWR'), 'right');
 // 画面の切り替え（ゲームから {t:'mode', v:'play' | 'full', lay:'gun'}）。切り替えた瞬間は全部のボタンを離したことにする
 // lay:'gun' … ガンナー：戦闘の画面に G（ガード）と武器切り替え（◀＝十字の左 / ▶＝十字の右）を足す。上から HOME / G / ◀▶ / A
+// lay:'wiz' … 魔法使い：上＝HOME、下を左右に分けて 左＝A（押している間 詠唱）/ 右＝G（ガード・押しながら振り上げ＝パリィ）
 let mode = 'full', lay = '';
 function setMode(v, l){
-  v = v === 'play' ? 'play' : 'full'; l = v === 'play' && l === 'gun' ? 'gun' : '';
+  v = v === 'play' ? 'play' : 'full'; l = v === 'play' && (l === 'gun' || l === 'wiz') ? l : '';
   if (v === mode && l === lay) return; mode = v; lay = l;
   for (const k in btn) if (btn[k]) setBtn(k, false);
   document.querySelectorAll('.bt.on, .arm.on, #pA.on, #pG.on, #pH.on, #pW .on').forEach(e => e.classList.remove('on'));
-  document.body.classList.toggle('play', v === 'play'); document.body.classList.toggle('gun', l === 'gun');
-  log('画面: ' + (v === 'play' ? (l === 'gun' ? '戦闘（HOME / G / 武器 / A）' : '戦闘（HOME / A）') : '通常'));
+  document.body.classList.toggle('play', v === 'play'); document.body.classList.toggle('gun', l === 'gun'); document.body.classList.toggle('wiz', l === 'wiz');
+  log('画面: ' + (v === 'play' ? (l === 'gun' ? '戦闘（HOME / G / 武器 / A）' : l === 'wiz' ? '戦闘（HOME / A 詠唱 | G ガード）' : '戦闘（HOME / A）') : '通常'));
 }
 // 十字キー：指の位置で方向を決める（指を滑らせて方向を変えられる。斜めも可）
 (function(){
