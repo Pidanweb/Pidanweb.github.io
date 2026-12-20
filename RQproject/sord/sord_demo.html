@@ -108,7 +108,7 @@
     <label>効果音 <input type="range" id="mVol" min="0" max="1" step=".1" value=".8"></label><label>BGM <input type="range" id="mBgm" min="0" max="1" step=".05" value=".5"></label><label>Wii振り感度 <input type="range" id="mWiiTh" min="1.2" max="4" step=".1" value="2.2"><br><small style="color:#9fdcea">左ほど敏感</small></label><label>スマホ振り感度 <input type="range" id="mPhSens" min=".6" max="1.4" step=".05" value="1"><br><small style="color:#9fdcea">左ほど敏感（スマホごとに保存）<span id="mPhSensV"></span></small></label>
     <label>スマホ横強振 <b id="mPhHHV">40</b> m/s²<input type="range" id="mPhHH" min="20" max="100" step="1" value="40"><small style="color:#9fdcea">横の重撃（ロータス）になる加速度。小さいほど出やすい</small></label>
     <label>スマホ縦強振 <b id="mPhHVV">50</b> m/s²<input type="range" id="mPhHV" min="20" max="100" step="1" value="50"><small style="color:#9fdcea">縦の重撃（ソニックリープ）になる加速度。小さいほど出やすい</small></label>
-    <button id="mPhTuneReset">強振の値を初期値（横40 / 縦50）に戻す</button>
+    <button id="mPhTuneReset">強振の値を初期値（スライム・ボス戦と同じ）に戻す</button>
   <details id="skMenu"><summary>⚔ ソードスキル（縦→横）</summary>
     <label><input type="checkbox" id="skOn" checked> 有効</label>
     <label>受付時間 <b id="skWinV">1.5</b>秒<input type="range" id="skWin" min="0.5" max="3" step="0.1" value="1.5"><small>縦を斬り終えてから横を振り始めるまで</small></label>
@@ -1307,9 +1307,9 @@ const PH_SENS_KEYS = ['hitL', 'gHitL', 'thrustL', 'heavyH', 'heavyV', 'chL', 'mi
 function phnSensKey(){ return 'rq_phone_sens:' + (phn.ua || '').replace(/\s+/g, ' ').slice(0, 160); }
 function phnSens(){ try { const v = parseFloat(localStorage.getItem(phnSensKey())); return v >= .5 && v <= 1.5 ? v : 1; } catch (e){ return 1; } }
 // ===== 強振（重撃）のしきい値の調整（練習モードだけ）=====
-// 練習で数値を確かめてから、あとで common/phone-sword.js の DEF（＝スライム・ボス戦）へまとめて反映する。
-// ここの値は phone-sword.js の DEF より優先され、そのうえで「スマホ振り感度」が掛かる。メニューのスライダーで変えるとこの端末に保存
-const PH_TUNE_DEF = { heavyH:40, heavyV:50 };   // 横強振 / 縦強振: 加速度の最大 m/s²（phone-sword.js は 78 / 70）
+// 初期値は common/phone-sword.js の DEF（スライム・ボス戦と同じ）。スライダーで動かした値はこの練習ページだけで効き、この端末に保存。
+// 良い値が見つかったら phone-sword.js の DEF に書き込むとスライム・ボス戦にも反映される。そのうえで「スマホ振り感度」が掛かる
+const PH_TUNE_DEF = { heavyH:RQPhoneSword.DEF.heavyH, heavyV:RQPhoneSword.DEF.heavyV };   // 横強振 / 縦強振: 加速度の最大 m/s²
 const PH_TUNE_KEY = 'rq_phone_tune_demo';
 function phnTune(){
   let t = {}; try { t = JSON.parse(localStorage.getItem(PH_TUNE_KEY) || '{}') || {}; } catch (e){}
@@ -1457,7 +1457,7 @@ $('mPhSens').oninput = e => { try { localStorage.setItem(phnSensKey(), String(+e
 $('mPhHH').oninput = e => phnTuneSet('heavyH', +e.target.value);
 $('mPhHV').oninput = e => phnTuneSet('heavyV', +e.target.value);
 $('mPhHH').onchange = $('mPhHV').onchange = () => { const P = phn.ps.P; dbg(`📱 強振しきい値: 横 ${Math.round(P.heavyH)} / 縦 ${Math.round(P.heavyV)} m/s²（感度込み）`); };
-$('mPhTuneReset').onclick = () => { try { localStorage.removeItem(PH_TUNE_KEY); } catch (e){} phnSensApply(); dbg('📱 強振しきい値を初期値（横40 / 縦50）に戻しました'); };
+$('mPhTuneReset').onclick = () => { try { localStorage.removeItem(PH_TUNE_KEY); } catch (e){} phnSensApply(); dbg(`📱 強振しきい値を初期値（横${PH_TUNE_DEF.heavyH} / 縦${PH_TUNE_DEF.heavyV}）に戻しました`); };
 phnSensApply();   // メニューのスライダーに今の値を表示
 if ('hid' in navigator){
   navigator.hid.getDevices().then(l => { const d = l.find(x => x.vendorId === WVID && WPIDS.includes(x.productId)); if (d) openWii(d).catch(() => {}); });
