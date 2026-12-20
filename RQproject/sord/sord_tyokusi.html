@@ -29,7 +29,7 @@
   しくみ
     ・剣の向き  … 手のスマホの deviceorientation（{t:'pm'} の o）。上下の傾き・ひねりは重力が基準なのでそのまま正しい。
                   左右の向き（方位）だけはスマホごとに基準が違うので、A の向き合わせで1回そろえる
-    ・剣の位置  … 向きだけから、肩→肘→手の位置を推測する（腕モデル）。前に向ければ手が前へ、振り上げれば上へ
+    ・剣の位置  … 肩を支点に、剣の向きへ腕の長さ（既定 60cm。開始画面で変えられる）離した点を握りにする
     ・遅れ対策  … 届いた向きを「今回っている速さ × (届いてからの時間 ＋ 先読み)」だけ先へ回して表示
     ・斬る判定  … 剣先の延長線が的に当たる点を、振り始めから振り終わりまで記録して、線と比べる
                   （なぞった長さ・線からのずれ・振った向き）。判定は先読みしない元の値で行う
@@ -67,6 +67,7 @@
   <label>PC中継のコード <input type="text" id="rlCode" inputmode="numeric" maxlength="6" placeholder="000000"></label>
   <label><input type="checkbox" id="xrPass" checked> 背景にカメラの映像を出す</label>
   <label><input type="checkbox" id="xrSbs" checked> 2画面（ゴーグル）</label>
+  <label>腕の長さ（肩から剣の握りまで） <b id="armV">60</b>cm<br><input type="range" id="arm" min="30" max="90" step="5" value="60" style="width:100%"></label>
   <button id="gogGo">▶ ゴーグル開始</button>
   <div id="xrStat"></div>
   <small>始まったら：手のスマホの先を的の真ん中に向けて <b>A</b>（向き合わせ）→ 線をなぞるように振る。<br>
@@ -102,6 +103,7 @@ const P = {
   angTol: 25,         // 振った向きと線の向きの差がこれ以内（度）
   swOn: 220, swOff: 110, swHold: 120, swMax: 1500, swPre: 100,   // 振りの始まり / 終わり（剣の回る速さ deg/s, ms）
   beam: LS.get('rq_tyk_beam', '1') === '1',
+  arm: clamp(+LS.get('rq_tyk_arm', .6) || .6, .3, .9),   // 腕の長さ m（肩から握りまで）
   eyeH: 1.55,         // 目の高さ m
   D: 2.2,             // 的までの距離 m（的の中心の軸まで）
   R: .4,              // 的（巻き藁）の半径 m
@@ -354,17 +356,15 @@ function onPm(m){
   swingFeed(m.ts, q, H.w.length()*R2D);
 }
 
-// ---- 腕モデル：剣の向きから手の位置を推測（Daydream のコントローラーと同じ考え方）----
-//  肩は目の右下。肘は剣の回転の 45% だけ、前腕（肘→手）は剣と同じだけ回す。基準の構え＝剣を前に水平
-const SH = new THREE.Vector3(.19, -.2, .03), ELB = new THREE.Vector3(0, -.28, 0), FORE = new THREE.Vector3(0, 0, -.27);
-const QREST_INV = new THREE.Quaternion().setFromAxisAngle(X, Math.PI/2);
-const _qb = new THREE.Quaternion(), _qs = new THREE.Quaternion(), _qe = new THREE.Quaternion(), _va = new THREE.Vector3();
+// ---- 腕モデル：肩を支点にして、剣の向きに「腕の長さ」（既定 60cm）離した点を握りの位置にする ----
+//  前に向ければ肩の高さで前へ 60cm、振り上げれば頭の上、下に向ければ腰のあたり。肩は目の右下（体の向きについていく）
+//  （剣先の延長線も肩から剣の向きに伸びる線と同じになるので、狙いが分かりやすい）
+const SH = new THREE.Vector3(.17, -.2, .03);
+const _qb = new THREE.Quaternion(), _va = new THREE.Vector3();
 function handPos(qW, bodyYaw, out = new THREE.Vector3()){
   _qb.setFromAxisAngle(Y, bodyYaw);
-  _qs.copy(_qb).invert().multiply(qW).multiply(QREST_INV);   // 基準の構えからの回転（体の向きから見て）
-  _qe.copy(QI).slerp(_qs, .45);
-  out.copy(ELB).applyQuaternion(_qe).add(SH).add(_va.copy(FORE).applyQuaternion(_qs));
-  return out.applyQuaternion(_qb).add(EYE);
+  out.copy(SH).applyQuaternion(_qb).add(EYE);
+  return out.add(_va.set(0, 1, 0).applyQuaternion(qW).multiplyScalar(P.arm));
 }
 const dirOf = (qW, out = new THREE.Vector3()) => out.set(0, 1, 0).applyQuaternion(qW);
 
@@ -659,6 +659,8 @@ function loop(now){
 // ===================================================================
 spawn();
 $('rlCode').value = LS.get('rqgun_code', '');
+$('arm').value = Math.round(P.arm*100); $('armV').textContent = Math.round(P.arm*100);
+$('arm').oninput = e => { P.arm = +e.target.value/100; $('armV').textContent = e.target.value; LS.set('rq_tyk_arm', P.arm); };
 $('gogGo').onclick = goggleStart;
 $('gogExit').onclick = goggleStop;
 $('gogAlign').onclick = () => headRecenter(false);
