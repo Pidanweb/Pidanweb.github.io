@@ -49,6 +49,14 @@
   body.gun #pW{display:flex}
   #pW>div{flex:1;display:grid;place-items:center;font:bold 24px sans-serif;color:#ffd35a;background:#232b18;touch-action:none;-webkit-tap-highlight-color:transparent}
   #pW>div.on{background:#5fe07a;color:#062}
+  /* ガンナーの時だけ：元の A の場所の上半分＝G（ガード専用）、下半分＝A（撃つ）。並びは上から HOME / G / ◀▶ 武器 / A */
+  #pG{flex:1;display:none;place-items:center;font:bold 96px sans-serif;color:#4a4a72;background:radial-gradient(circle at 50% 55%,#24244a,#0a0a14 70%);border-bottom:2px solid #7ae7ff55;touch-action:none;-webkit-tap-highlight-color:transparent;position:relative}
+  body.gun #pG{display:grid} body.gun #pA{font-size:96px}
+  #pG>div{text-align:center;line-height:1}
+  #pG small{display:block;font:15px sans-serif;color:#7a7aa8;text-align:center;margin-top:10px;padding:0 12px}
+  #pG.on{background:radial-gradient(circle at 50% 55%,#7ab8ff,#1f3f8b 75%);color:#021} #pG.on small{color:#0a1a3a}
+  #pG i{position:absolute;pointer-events:none;background:repeating-linear-gradient(45deg,#ffffff08 0 8px,#0000 8px 16px);border:1px dashed #7ae7ff33}
+  #pG i.l{left:0;top:0;bottom:0;width:var(--edgeX,16%)} #pG i.r{right:0;top:0;bottom:0;width:var(--edgeX,16%)}
   #pA>div{text-align:center;line-height:1}
   #pA small{display:block;font:15px sans-serif;color:#5f8a92;text-align:center;margin-top:14px;padding:0 12px}
   #pA small.gun, body.gun #pA small.sw{display:none} body.gun #pA small.gun{display:block}
@@ -78,9 +86,9 @@
   <section><details><summary>センサーの値</summary><div id="vals" style="margin-top:6px">—</div></details></section>
   <section><details><summary>ログ</summary><div id="log" style="margin-top:6px"></div></details></section>
   <small>スマホを縦に持ってWiiリモコンのように使います（Bは右端の縦長ボタン）。画面は点けたままに（自動で消えないようにしています）。iPhone は「接続」を押した時にモーションセンサーの許可が出ます。<br>
-  剣士で戦っている間は、画面が「上の横長＝HOME（メニュー）／残り全部＝A（ガード）」に切り替わります。メニューを開くと元の画面に戻ります。</small>
+  剣士で戦っている間は、画面が「上の横長＝HOME（メニュー）／残り全部＝A（ガード）」に切り替わります。ガンナーの時は上から「HOME／G（ガード）／◀▶ 武器／A（撃つ）」です。メニューを開くと元の画面に戻ります。</small>
 </main>
-<div id="play"><div id="pH">⌂ HOME（メニュー）</div><div id="pW"><div id="pWL">◀ 武器</div><div id="pWR">武器 ▶</div></div><div id="pA"><i class="l"></i><i class="r"></i><i class="b"></i><div>A<small class="sw">押している間ガード<br>押しながら振り上げ＝パリィ ／ 離して振る＝斬る</small><small class="gun">タップ＝撃つ ／ 長押し＝ガード<br>押しながら振り上げ＝パリィ<br>縦に立てる＝リロード</small></div></div></div>
+<div id="play"><div id="pH">⌂ HOME（メニュー）</div><div id="pG"><i class="l"></i><i class="r"></i><div>G<small>押している間ガード<br>押しながら振り上げ＝パリィ</small></div></div><div id="pW"><div id="pWL">◀ 武器</div><div id="pWR">武器 ▶</div></div><div id="pA"><i class="l"></i><i class="r"></i><i class="b"></i><div>A<small class="sw">押している間ガード<br>押しながら振り上げ＝パリィ ／ 離して振る＝斬る</small><small class="gun">押す＝撃つ（P90は押している間連射）<br>縦に立てる＝リロード（黄色でA）</small></div></div></div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -139,8 +147,8 @@ document.addEventListener('visibilitychange', () => {
 // wb = Wiiリモコンのボタンの2バイト（コアボタン）と同じビット配置。あとで仮想Wiiリモコンに流し込めるように合わせてある
 //   1バイト目: ←0x01 →0x02 ↓0x04 ↑0x08 ＋0x10 / 2バイト目: 2 0x01  1 0x02  B 0x04  A 0x08  −0x10  HOME 0x80
 const BITS = { left:[0, 0x01], right:[0, 0x02], down:[0, 0x04], up:[0, 0x08], plus:[0, 0x10], b:[1, 0x04], a:[1, 0x08], minus:[1, 0x10], home:[1, 0x80] };
-const NAMES = { left:'←', right:'→', down:'↓', up:'↑', plus:'＋', minus:'−', home:'HOME', a:'A', b:'B' };
-const btn = {}; for (const k in BITS) btn[k] = false;
+const NAMES = { left:'←', right:'→', down:'↓', up:'↑', plus:'＋', minus:'−', home:'HOME', a:'A', b:'B', g:'G' };
+const btn = { g:false }; for (const k in BITS) btn[k] = false;   // g … ガンナーのガード専用ボタン（Wii にはないので wb のビットはない。{t:'pbtn', k:'g'} だけ送る）
 const wb = () => { const w = [0, 0]; for (const k in BITS) if (btn[k]) w[BITS[k][0]] |= BITS[k][1]; return w; };
 function setBtn(k, v, el){
   if (btn[k] === v) return; btn[k] = v; if (el) el.classList.toggle('on', v);
@@ -161,9 +169,9 @@ function bindBtn(el, k, accept){
 // 戦闘の A：左右の端（幅の16%）と下の端（7%）から始まったタッチ、接地面の大きいタッチ（手のひら・指の腹で握った時）は押したことにしない
 const PALM = 60;   // 接地面がこれ（CSS px）より大きいタッチは手のひらとみなす（測れない端末は 0 や 1 になるので無視される）
 function pAccept(e, el){
-  const r = el.getBoundingClientRect(), x = (e.clientX - r.left)/r.width, y = (e.clientY - r.top)/r.height;
-  if (x < .16 || x > .84 || y > .93){ log('A: 端のタッチは無視しました（握る手）'); return false; }
-  if (e.pointerType === 'touch' && (e.width > PALM || e.height > PALM)){ log(`A: 大きいタッチは無視しました（${Math.round(e.width)}×${Math.round(e.height)}）`); return false; }
+  const r = el.getBoundingClientRect(), x = (e.clientX - r.left)/r.width, y = (e.clientY - r.top)/r.height, nm = el.id === 'pG' ? 'G' : 'A';
+  if (x < .16 || x > .84 || (nm === 'A' && y > .93)){ log(nm + ': 端のタッチは無視しました（握る手）'); return false; }
+  if (e.pointerType === 'touch' && (e.width > PALM || e.height > PALM)){ log(`${nm}: 大きいタッチは無視しました（${Math.round(e.width)}×${Math.round(e.height)}）`); return false; }
   return true;
 }
 // 押しっぱなし防止：指が1本も画面に無くなった・どこかで指が離れた・画面が裏に回った時は、そのボタンを必ず離す
@@ -176,17 +184,17 @@ for (const ev of ['touchend', 'touchcancel']) document.addEventListener(ev, e =>
 document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') releaseAll('画面が裏に回った'); });
 addEventListener('blur', () => releaseAll('画面が裏に回った')); addEventListener('pagehide', () => releaseAll(''));
 bindBtn($('bA'), 'a'); bindBtn($('bB'), 'b'); bindBtn($('bM'), 'minus'); bindBtn($('bH'), 'home'); bindBtn($('bP'), 'plus');
-bindBtn($('pA'), 'a', pAccept); bindBtn($('pH'), 'home'); bindBtn($('pWL'), 'left'); bindBtn($('pWR'), 'right');
+bindBtn($('pA'), 'a', pAccept); bindBtn($('pG'), 'g', pAccept); bindBtn($('pH'), 'home'); bindBtn($('pWL'), 'left'); bindBtn($('pWR'), 'right');
 // 画面の切り替え（ゲームから {t:'mode', v:'play' | 'full', lay:'gun'}）。切り替えた瞬間は全部のボタンを離したことにする
-// lay:'gun' … ガンナー：戦闘の画面に武器切り替え（◀＝十字の左 / ▶＝十字の右）を足す
+// lay:'gun' … ガンナー：戦闘の画面に G（ガード）と武器切り替え（◀＝十字の左 / ▶＝十字の右）を足す。上から HOME / G / ◀▶ / A
 let mode = 'full', lay = '';
 function setMode(v, l){
   v = v === 'play' ? 'play' : 'full'; l = v === 'play' && l === 'gun' ? 'gun' : '';
   if (v === mode && l === lay) return; mode = v; lay = l;
   for (const k in btn) if (btn[k]) setBtn(k, false);
-  document.querySelectorAll('.bt.on, .arm.on, #pA.on, #pH.on, #pW .on').forEach(e => e.classList.remove('on'));
+  document.querySelectorAll('.bt.on, .arm.on, #pA.on, #pG.on, #pH.on, #pW .on').forEach(e => e.classList.remove('on'));
   document.body.classList.toggle('play', v === 'play'); document.body.classList.toggle('gun', l === 'gun');
-  log('画面: ' + (v === 'play' ? (l === 'gun' ? '戦闘（HOME / 武器 / A）' : '戦闘（HOME / A）') : '通常'));
+  log('画面: ' + (v === 'play' ? (l === 'gun' ? '戦闘（HOME / G / 武器 / A）' : '戦闘（HOME / A）') : '通常'));
 }
 // 十字キー：指の位置で方向を決める（指を滑らせて方向を変えられる。斜めも可）
 (function(){
