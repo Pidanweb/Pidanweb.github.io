@@ -67,6 +67,9 @@
       quests: [
         { id:'slime', jp:'巨大スライム討伐', ...SLIME,
           view:'一人称', device:'スマホ ＋ Wiiリモコン', url:'wiz/RQ_project_wizard.html' },
+        // ゴーグル版：詠唱はゴーグルのスマホのマイク（イヤホン推奨）。スマホコントローラーは A=詠唱 / G=ガード・G+振り上げ=パリィ
+        { id:'slime-goggle', jp:'巨大スライム討伐（ゴーグル）', ...SLIME,
+          view:'ゴーグル', device:'ゴーグル ＋ スマホコントローラー', goggle:true, url:'wiz/RQ_project_wizard_goggle.html' },
       ],
     },
     gun: {
