@@ -1943,7 +1943,9 @@ function skStroke(r){
   if (k === '突'){ sk.st = 0; cast('vorpal', r); return; }
   if (k === '回転'){ sk.st = 0; cast('meteor', r); return; }
   if (k === '縦重'){ sk.st = 0; cast('sonic', r); return; }
-  if (k === '横重'){
+  // スマホの横重は「速さ（加速度）」で決まるので、縦の後のしっかりした横払いが横重になりやすい。縦→横の連携を待っている間は「横」として続ける（ボス戦・練習と同じ）
+  const phComboH = r.phone && k === '横重' && (sk.st === 1 || sk.st === 3) && sk.last && (r.t0 - sk.last.t1)/1000 <= (sk.st === 1 ? sk.win : sk.sqWin);
+  if (k === '横重' && !phComboH){
     sk.st = 0;
     if (sk.hid && r.dirLR === 'RL'){ r.lv = r.pre && r.pre.pose === 'flat' ? chLv(r.pre.dur) : 0; cast('strash', r); }   // 隠し: 右→左はストラッシュ（静止で溜め）
     else cast('lotus', r);
@@ -1952,7 +1954,7 @@ function skStroke(r){
   const gap = sk.last ? (r.t0 - sk.last.t1)/1000 : 1e9;
   if (sk.st === 1 && gap > sk.win) sk.st = 0;
   if ((sk.st === 2 || sk.st === 3) && gap > sk.sqWin) sk.st = 0;
-  const isA = r.ratio < sk.rA, isB = k === '横';
+  const isA = r.ratio < sk.rA, isB = k === '横' || phComboH;
   if (sk.st === 1){ if (isB){ sk.st = 2; cast('vertical', r); } else sk.st = isA ? 1 : 0; }
   else if (sk.st === 2) sk.st = isA ? 3 : 0;
   else if (sk.st === 3){ if (isB){ sk.st = 0; cast('square', r); } else sk.st = isA ? 3 : 0; }
