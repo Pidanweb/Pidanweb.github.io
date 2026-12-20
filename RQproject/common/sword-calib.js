@@ -12,6 +12,9 @@
 //  ジャイロ（MotionPlus）がないWiiリモコンの時は ②③ を飛ばして ④ だけ。
 //  スマホコントローラーで遊ぶ時（ゲーム側の window.RQ_PHONE）は ② が「スマホを画面を上にして水平に持ってください」になる
 //  （水平で静止したら、その向きを基準にする。④ はスマホで振って砕く）。
+//  ゴーグル＋スマホの時は、水平の後に「剣の位置合わせ」（common/phone-sword-pose.js。画面の剣を手のスマホの向きどおりに動かす）：
+//    手のスマホに十字キーのある画面を出して、↑↓ 腕の長さ（肩から握りまで。既定 60cm）/ ←→ 肩の左右の位置 / 剣の先を正面に向けて Ⓐ で決定（向きも合わせる）
+//    ゲーム側で使うもの：window.RQ_SWPOSE（剣の見た目）/ RQ_CALIB_KEY(k)（ボタンを先に渡す）/ RQ_PHONE_PAD（true の間は十字キーの画面）
 //
 //  ゲーム本体の <script> と boss-intro.js より後ろで読み込む：<script src="../common/sword-calib.js"></script>
 //  使うもの：THREE / camera / wii / ctl / calStart / stillUpd / actx / vol / shake / wiiRumble
@@ -25,6 +28,8 @@
   const PHN = () => (window.RQ_PHONE && RQ_PHONE.active()) ? RQ_PHONE : null;   // スマホコントローラーで遊んでいる時
   const useWii = () => !!wii.dev || !!PHN();
   const T_FLAT = .8;   // 水平に静止してほしい秒数
+  // 剣の見た目をスマホの向きに合わせる時（ゴーグル＋スマホ）。その時だけ「剣の位置合わせ」をする
+  const SWP = () => (window.RQ_SWPOSE && PHN() && typeof head !== 'undefined' && head.on) ? RQ_SWPOSE : null;
 
   // ---------- 音 ----------
   const ac = () => { try { actx = actx || new AudioContext(); if (actx.state === 'suspended') actx.resume(); return actx; } catch (e){ return null; } };
@@ -105,7 +110,7 @@
   function clearFrags(){ for (const m of C.frags){ camera.remove(m); m.geometry.dispose(); m.material.dispose(); } C.frags.length = 0; }
 
   // ---------- 進行 ----------
-  function go(ph){ C.ph = ph; C.t0 = now(); C.drawn = ''; }
+  function go(ph){ C.ph = ph; C.t0 = now(); C.drawn = ''; C.warn = 0; window.RQ_PHONE_PAD = ph === 'arm'; }   // 剣の位置合わせの間は手のスマホに十字キーの画面
   function afterIntro(){
     if (!useWii()){ go('nowii'); return; }
     if (PHN()){ go('flat'); return; }
@@ -119,7 +124,7 @@
     if (!C.on) return;
     requestAnimationFrame(tick);
     const t = now(), el = t - C.t0, m = wii.mp, dt = Math.min(.05, t - (last || t)); last = t;
-    if (C.ph !== 'break'){ board.visible = true; const s = el < .18 && C.ph === 'intro' ? .6 + .4*el/.18 : 1; board.scale.setScalar(C.ph === 'swing' ? s*(1 + .015*Math.sin(t*9)) : s); }
+    if (C.ph !== 'break'){ board.visible = true; const s = el < .18 && C.ph === 'intro' ? .6 + .4*el/.18 : 1; board.scale.setScalar(C.ph === 'swing' ? s*(1 + .015*Math.sin(t*9)) : C.ph === 'arm' ? .7 : s); board.position.y = C.ph === 'arm' ? .5 : .05; }
     switch (C.ph){
       case 'intro':
         show('キャリブレーションを\n開始します', '', '#7ae7ff');
@@ -141,8 +146,17 @@
       case 'flat': {   // スマホ: 画面を上にして水平に静止
         const ph = PHN(); if (!ph){ go('nowii'); break; }
         const d = ph.flatDur();
-        if (d >= T_FLAT){ ph.fixFlat(); SND.ok(); try { wiiRumble(120); } catch (e){} go('done'); break; }
+        if (d >= T_FLAT){
+          ph.fixFlat(); SND.ok(); try { wiiRumble(120); } catch (e){}
+          const sp = SWP(); go(sp && sp.alignForward() ? 'arm' : 'done'); break;   // 水平に持った向き＝正面として剣の向きを合わせ、剣の位置合わせへ
+        }
         show('スマホを画面を上にして\n水平に持ってください', d > 0 ? 'そのまま…' : '剣を構えるように、動かさずに', '#7ae7ff', Math.round(d/T_FLAT*100)); break;
+      }
+      case 'arm': {   // 剣の位置合わせ（ゴーグル＋スマホ）
+        const sp = SWP(); if (!sp){ go('done'); break; }
+        const cm = v => Math.round(v*100), side = cm(sp.P.side), w = C.warn && t - C.warn < 1.5;
+        show(`腕の長さ ${cm(sp.P.arm)}cm（↑↓）\n左右 ${side > 0 ? '右' : side < 0 ? '左' : ''}${Math.abs(side)}cm（←→）`,
+          w ? '剣の先を前（正面）に向けて Ⓐ を押してください' : '剣の先を正面に向けて Ⓐ で決定', w ? '#ffb35a' : '#7ae7ff'); break;
       }
       case 'done':
         show('✔ キャリブレーション完了', '', '#5fe07a');
@@ -158,7 +172,15 @@
         break;
     }
   }
-  function stop(){ C.on = false; C.ph = ''; board.visible = false; clearFrags(); }
+  function stop(){ C.on = false; C.ph = ''; board.visible = false; clearFrags(); window.RQ_PHONE_PAD = false; }
+  // 手のスマホのボタン（ゲームの phoneBtn から先に呼ばれる）。剣の位置合わせの間は ↑↓←→ と Ⓐ をここで使う（true = 使った）
+  window.RQ_CALIB_KEY = k => {
+    const sp = SWP(); if (!C.on || C.ph !== 'arm' || !sp || k === 'home') return false;
+    if (k === 'up') sp.setArm(sp.P.arm + .05); else if (k === 'down') sp.setArm(sp.P.arm - .05);
+    else if (k === 'right') sp.setSide(sp.P.side + .02); else if (k === 'left') sp.setSide(sp.P.side - .02);
+    else if (k === 'a'){ if (sp.alignForward()){ SND.ok(); try { wiiRumble(120); } catch (e){} go('done'); } else C.warn = now(); }
+    C.drawn = ''; return true;
+  };
 
   // 振りの検出：通常攻撃と同じ「加速度の大きさがWii振り感度を超えた」で砕く（ジャイロなしでも使える）
   if (typeof stillUpd === 'function'){
