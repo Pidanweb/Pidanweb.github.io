@@ -235,6 +235,7 @@ body.jobmode #title,body.jobmode #prompt,body.jobmode #blink,body.jobmode #statu
     <button class="btn" id="bAR">📷 AR背景</button>
     <button class="btn" id="bRaid">⚔ ロビーへ直接</button>
     <button class="btn" id="bGog">🥽 ゴーグルモード</button>
+    <button class="btn" id="bChat">✨ Chatモード</button>
   </div>
 </div>
 
@@ -437,6 +438,8 @@ if (GOG ? GOG.pass() : lsGet('rq_ar') === '1') setAR(true);
 if (GOG) $('bGog').hidden = true;
 $('bGog').onclick = () => location.href = window.RQ ? RQ.url('goggle') : 'goggle.html';
 $('bRaid').onclick = () => location.href = RAID;
+// Chatモード（変身ルーム）：スマホは Chat.html、PC は撮影つきの room_hub.html へ。ゴーグルモードの枠の中なら、枠ごと移動する（Chat は自分で2画面を描くため）
+$('bChat').onclick = () => { const u = window.RQ ? RQ.url(MOBILE ? 'chat' : 'roomHub') : MOBILE ? 'Chat.html' : 'setup/room_hub.html'; (GOG ? window.top : window).location.href = u; };
 
 // ===== 音声認識 =====
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
