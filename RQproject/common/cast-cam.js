@@ -94,7 +94,7 @@ class CastRig extends AvatarRig {
 export function createCastCam({ canvas, overlay, getVideo, getPlayers, onStatus = () => {}, sweepS = 1.0 }) {
   const stage = new CastStage({ canvas, overlay, video: getVideo() });
   const texs = new Map(), figs = new Map();   // 映像 → テクスチャ、プレイヤー → { rig, hash, want, err, masked }
-  const opt = { size: 1.15, always: false, bones: false, names: false };
+  const opt = { size: 1.15 };
   let running = false, raf = 0, cur = null;
   new ResizeObserver(() => stage.resize()).observe(canvas.parentElement);
 
@@ -120,7 +120,6 @@ export function createCastCam({ canvas, overlay, getVideo, getPlayers, onStatus 
   }
 
   let tPrev = 0, fpsN = 0, fpsT = 0;
-  const LINKS = [[11, 12], [11, 23], [12, 24], [23, 24], [11, 13], [13, 15], [12, 14], [14, 16], [23, 25], [25, 27], [24, 26], [26, 28]];
   function frame() {
     if (!running) return;
     raf = requestAnimationFrame(frame);
@@ -129,39 +128,23 @@ export function createCastCam({ canvas, overlay, getVideo, getPlayers, onStatus 
     stage.updateView();
     const list = getPlayers(); sync(list);
     for (const p of list) {
-      const { rig } = figs.get(p.key), on = p.on || opt.always, q = p.person;
+      const { rig } = figs.get(p.key), on = p.on, q = p.person;
       if (rig.vrm) {
         rig.poseFrom(q ? q.LW : null, stage.mirror, dt * 60);
         rig.place(dt, on && q ? rig.fit(q.L2, measurePerson(stage, q.L2, q.LW, rig.AV)) : null, opt.size);
       }
       rig.update(dt, on);
     }
-    stage.render(g => {
-      for (const p of list) {
-        const { rig } = figs.get(p.key), q = p.person; rig.draw2D(g);
-        if (!q) continue;
-        if (opt.bones) {
-          g.strokeStyle = p.color; g.lineWidth = 3; g.beginPath();
-          for (const [a, b] of LINKS) { const A = stage.toView(q.L2[a].x, q.L2[a].y), B = stage.toView(q.L2[b].x, q.L2[b].y); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); }
-          g.stroke();
-        }
-        if (opt.names) {
-          const h = stage.toView(q.L2[0].x, q.L2[0].y), a = stage.toView((q.L2[11].x + q.L2[12].x) / 2, (q.L2[11].y + q.L2[12].y) / 2);
-          const y = Math.max(24, h.y - Math.abs(a.y - h.y) * 1.5);
-          g.font = 'bold 16px sans-serif'; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = '#000c'; g.fillStyle = p.color; g.strokeText(p.label, h.x, y); g.fillText(p.label, h.x, y); g.textAlign = 'left';
-        }
-      }
-    });
+    stage.render(g => { for (const p of list) figs.get(p.key).rig.draw2D(g); });
     fpsN++;
     if (now - fpsT > 500) {
       const fig = p => figs.get(p.key);
-      onStatus({ fps: fpsN * 1000 / (now - fpsT), video: stage.hasVideo(), list: list.map(p => ({ label: p.label, on: p.on || opt.always, seen: !!p.person, vrm: !!fig(p).rig.vrm, loading: !!(fig(p).want && fig(p).want !== fig(p).hash && !fig(p).err), err: fig(p).err })) });
+      onStatus({ fps: fpsN * 1000 / (now - fpsT), video: stage.hasVideo(), list: list.map(p => ({ label: p.label, on: p.on, seen: !!p.person, vrm: !!fig(p).rig.vrm, loading: !!(fig(p).want && fig(p).want !== fig(p).hash && !fig(p).err), err: fig(p).err })) });
       fpsN = 0; fpsT = now;
     }
   }
   function start() { if (running) return; running = true; stage.resize(); tPrev = fpsT = performance.now(); raf = requestAnimationFrame(frame); }
   function stop() { running = false; cancelAnimationFrame(raf); }
   return { start, stop, opt, stage, figs, resetTracks,
-    replay(key) { const f = figs.get(key); if (f && f.rig.vrm) f.rig.startMask(); },
     get running() { return running; }, set mirror(b) { stage.mirror = b; resetTracks(); } };
 }

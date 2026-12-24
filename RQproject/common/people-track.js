@@ -6,7 +6,6 @@
 //    ・直前にいた場所に近い人を、同じプレイヤーとして追いかける
 //    ・床の位置（キャリブレーション済みの時）が分かれば、もう1台のカメラで見えている位置とも照らし合わせる
 //    ・まだ決まっていない人は、映像の左から順に、番号の若いプレイヤーへ割り当てる（1人だけの時は、いちばん大きく映っている人）
-//    ・取り違えたら swap(a, b) で入れ替える（hub の「⇄ 体を入れ替え」）
 //
 //  人（person）= { L2, LW, x, y, S, floor:{x,z}|null, … }   x・y は 0〜1、S は体の大きさ
 // =====================================================================
@@ -28,7 +27,6 @@ export class PeopleTracker {
   // 今映っている人。認識が遅いPCでも点滅しないよう、間隔に合わせて少し長めに残す
   get(id, now, ms = Math.max(KEEP_ONE, Math.min(3000, this.gap * 2.5))) { const e = this.m.get(id); return e && now - e.t < ms ? e.person : null; }
   clear() { this.m.clear(); }
-  swap(a, b) { const A = this.m.get(a), B = this.m.get(b); this.m.delete(a); this.m.delete(b); if (B) this.m.set(a, B); if (A) this.m.set(b, A); }
 
   // people … 今の映像に映っている人たち　ids … 今いるプレイヤー番号（小さい順）　floorOf(id) … 最近の床の位置 | null
   update(people, ids, now, floorOf = () => null) {
