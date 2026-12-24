@@ -248,7 +248,7 @@ document.addEventListener('touchend', e => {
 }, { passive:false });
 
 // ================= PeerJS（PCの hub へ「コントローラー」として接続）=================
-let peer = null, conn = null, seq = 0, lastSend = 0, modeT = 0;
+let peer = null, conn = null, seq = 0, lastSend = 0, modeT = 0, retryT = 0;
 // ゲームからの「戦闘の画面にして」が5秒届かなければ（ゲームが閉じた・切れた）元の画面に戻す
 setInterval(() => { if (mode === 'play' && performance.now() - modeT > 5000) setMode('full'); }, 1000);
 function send(m){ if (conn && conn.open) try { conn.send(m); } catch (e){} }
@@ -261,9 +261,13 @@ function ctrlPid(){ try { let v = localStorage.getItem('rq_pid'); if (!v){ v = A
 function connect(code){
   if (typeof Peer === 'undefined'){ st('peerSt', '❌ PeerJS を読み込めませんでした（ネット接続を確認）', 'ng'); return; }
   code = String(code || '').replace(/\D/g, ''); if (code.length !== 6){ st('peerSt', '6桁のコードを入力してください', 'ng'); return; }
-  try { conn && conn.close(); } catch (e){} try { peer && peer.destroy(); } catch (e){}
+  clearTimeout(retryT);
+  const oc = conn, op = peer; conn = peer = null;
+  try { oc && oc.close(); } catch (e){} try { op && op.destroy(); } catch (e){}
   st('peerSt', '接続中…'); log('connecting to rqgun-' + code);
-  peer = new Peer();
+  const me = peer = new Peer();
+  // 切れた・PCが見つからない時は、3秒ごとに自動でつなぎ直す（PCの hub を開き直した時など）
+  const later = () => { if (peer !== me) return; clearTimeout(retryT); retryT = setTimeout(() => { if (peer === me) connect(code); }, 3000); };
   peer.on('open', id => {
     const c = conn = peer.connect('rqgun-' + code, { reliable:true, serialization:'json', metadata:{ role:'ctrl', pid:ctrlPid() } });
     c.on('open', () => {
@@ -277,10 +281,10 @@ function connect(code){
       else if (m.t === 'ping') send({ t:'pong', ts:m.ts });
       else if (m.t === 'mode'){ setMode(m.v, m.lay); modeT = performance.now(); }
     });
-    c.on('close', () => { st('peerSt', '⚠ PCとの接続が切れました', 'ng'); log('connection closed'); setMode('full'); });
-    c.on('error', e => { st('peerSt', '❌ 通信エラー ' + (e.type || e.message), 'ng'); });
+    c.on('close', () => { if (conn !== c) return; st('peerSt', '⚠ PCとの接続が切れました（つなぎ直します）', 'ng'); log('connection closed'); setMode('full'); later(); });
+    c.on('error', e => { if (conn !== c) return; st('peerSt', '❌ 通信エラー ' + (e.type || e.message) + '（つなぎ直します）', 'ng'); later(); });
   });
-  peer.on('error', e => { st('peerSt', '❌ ' + (e.type === 'peer-unavailable' ? 'コードが見つかりません（PCで hub を開いていますか？）' : (e.type || e.message)), 'ng'); log('peer error ' + e.type); });
+  peer.on('error', e => { if (peer !== me) return; st('peerSt', '❌ ' + (e.type === 'peer-unavailable' ? 'コードが見つかりません（PCで hub を開いていますか？）' : (e.type || e.message)) + '　3秒後にもう一度試します', 'ng'); log('peer error ' + e.type); later(); });
 }
 $('go').onclick = async () => { await startSensors(); keepAwake(); connect($('code').value); };
 try { const c = new URLSearchParams(location.search).get('code') || localStorage.getItem('rqgun_ctrl_code'); if (c) $('code').value = c; } catch (e){}
