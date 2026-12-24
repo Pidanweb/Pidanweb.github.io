@@ -249,7 +249,7 @@ function log(t, col){
 // ================= 参加者（スマホ）=================
 const room = createRoom({ log, onGame, onCtrl:pcAccept, onChange:render,
   onStatus:(t, c) => st('peerSt', t, c), onCode:c => { $('code').textContent = c; links(c); },
-  onJoin:p => { autoAssign(); greet(p.id); } });
+  onJoin:p => { autoAssign(true); greet(p.id); } });
 const isGame = id => { const p = room.slots[id]; return !!p && p.kind === 'game'; };
 // つながったスマホへ、今の状態をまとめて送る（Chat は Wii の有無だけ使う）
 function greet(id){ sendWiiState(id); if (isGame(id)){ sendVoiceCap(id); sendCal(id); sendCtrlState(id); } }
@@ -298,7 +298,7 @@ function render(){
 $('players').onclick = e => {
   const b = e.target.closest('button'); if (!b) return; const id = +b.dataset.id;
   if (b.dataset.a === 'reset') room.reset(id);
-  else if (b.dataset.a === 'kick'){ for (const d of [...wiis, ...ctrls]) if (d.to === id) assign(d, 0); room.kick(id); }
+  else if (b.dataset.a === 'kick'){ for (const d of [...wiis, ...ctrls]) if (d.to === id){ assign(d, 0); d.hand = false; } room.kick(id); }   // hand を戻す：つなぎ直したら、また自動で割り当てる
   else swapBody(id);
 };
 function swapBody(a){   // 次の番号の人と、カメラの対応を入れ替える
@@ -371,16 +371,21 @@ function assign(d, to){
   if (d.dev) setLed(d);
   for (const id of new Set([old, to])) if (id){ sendWiiState(id); sendCtrlState(id); }
 }
-function autoAssign(){
+// 送り先が決まっていないものを、まだ持っていない人へ割り当てる。
+// 送り先の人が切れたままなら、今つながっている人へ移す（スマホを替えた・番号が変わった時に、リモコンが届かなくなるのを防ぐ）
+// now … true なら、ページの移動中かもしれない人（切れて8秒以内）も待たずに移す（別の人がつながった瞬間に使う）
+function autoAssign(now){
+  const on = room.list().filter(p => p.online).map(p => p.id), here = now ? on : room.active(); let ch = false;
   for (const L of [wiis, ctrls]) for (const d of L){
-    if (d.to || d.hand) continue;
-    const id = room.active().find(i => !L.some(x => x.to === i)); if (id) assign(d, id);
+    if (d.hand || (d.to && here.includes(d.to))) continue;
+    const id = on.find(i => !L.some(x => x.to === i)); if (id){ assign(d, id); ch = true; log(`${d.dev ? 'Wiiリモコン' : 'スマホコントローラー #' + d.no} → ${id}番へ送ります`, COLORS[id]); }
   }
-  renderCtrls();
+  if (ch) renderCtrls();
 }
 function renderCtrls(){
   const opt = to => Array.from({ length:MAX_PLAYERS + 1 }, (_, i) => `<option value="${i}" ${to === i ? 'selected' : ''}>${i ? i + '番 ' + COLOR_NAMES[i] + (room.slots[i] ? '・' + esc(room.slots[i].name) : '（空き）') : '送らない'}</option>`).join('');
-  const row = (n, d, k, hz) => ({ cells:[n, `<select data-k="${k}">${opt(d.to)}</select>`, hz + ' 回/秒'] });
+  const note = d => !d.to ? '<span class="wait">　送り先がありません</span>' : room.isOpen(room.slots[d.to]) ? `<span class="ok">　→ ${d.to}番へ転送中</span>` : `<span class="ng">　⚠ ${d.to}番のスマホが切れています</span>`;
+  const row = (n, d, k, hz) => ({ cells:[n, `<select data-k="${k}">${opt(d.to)}</select>`, hz + ' 回/秒' + note(d)] });
   const L = [...wiis.map((w, i) => row('🎮 Wiiリモコン #' + (i + 1), w, 'w' + i, w.rate)), ...ctrls.map((k, i) => row('📱 スマホ #' + k.no, k, 'c' + i, k.hz))];
   patch($('ctrls'), L.length ? L : [{ cls:'muted', cells:['まだつないでいません'], span:3 }]);
 }
@@ -394,7 +399,7 @@ async function openWii(d){
   if (wiis.some(w => w.dev === d)) return;
   const w = { dev:d, to:0, n:0, rate:0 }; wiis.push(w);
   d.oninputreport = e => { w.n++; if (w.to) room.send(w.to, { t:'in', id:e.reportId, ts:e.timeStamp || performance.now(), d:Array.from(new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength)) }); };
-  setLed(w); st('wiiSt', '接続中 ✅ ' + (d.productName || ''), 'ok'); log('Wiiリモコンをつなぎました'); autoAssign();
+  setLed(w); st('wiiSt', '接続中 ✅ ' + (d.productName || ''), 'ok'); log('Wiiリモコンをつなぎました'); autoAssign(); renderCtrls();
 }
 const setLed = w => { w.dev.sendReport(0x11, new Uint8Array([LED[w.to]])).catch(() => {}); };
 function wiiOut(w, m){ const d = new Uint8Array(m.d); if (m.id === 0x11 && d.length) d[0] = (d[0] & 0x0f) | LED[w.to]; w.dev.sendReport(m.id, d).catch(() => {}); }   // LED はゲームの指定より番号を優先
@@ -410,7 +415,7 @@ if ('hid' in navigator){
     const [w] = wiis.splice(i, 1); st('wiiSt', 'Wiiリモコンが切断されました', 'ng'); if (w.to) sendWiiState(w.to); renderCtrls();
   });
 }
-setInterval(() => { for (const w of wiis){ w.rate = w.n; w.n = 0; } render(); }, 1000);
+setInterval(() => { for (const w of wiis){ w.rate = w.n; w.n = 0; } autoAssign(); render(); }, 1000);
 
 // ================= 📱 スマホコントローラー（手に持つスマホのセンサー → このページ）=================
 // phone_ctrl.html が PeerJS で metadata:{role:'ctrl'} を付けてつないでくる。
