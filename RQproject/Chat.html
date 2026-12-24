@@ -46,7 +46,7 @@ addEventListener('error', e => {
 
 <div id="panel">
   <h1>RQ Chat　変身ルーム</h1>
-  <div class="sub">PCで <b>setup/room_hub.html</b> を開き、表示された6桁のコードを入れて参加します。</div>
+  <div class="sub">PCで <b>setup/hub.html</b> を開き、表示された6桁のコードを入れて参加します（ゲームと同じコードです）。</div>
   <section>
     <h2>参加</h2>
     <div class="row">
@@ -129,7 +129,7 @@ const stage = new Stage({ canvas: $('c'), overlay: $('ov'), video });
 // ?fresh=1 のときは保存した設定を読まない（保存データが原因かを切り分ける用）
 const FRESH = Q.get('fresh') === '1', NOVRM = Q.get('novrm') === '1';
 const LS = { get: k => { if (FRESH) return null; try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
-$('roomCode').value = Q.get('room') || LS.get('rqchat_code') || '';
+$('roomCode').value = Q.get('room') || LS.get('rqgun_code') || LS.get('rqchat_code') || '';
 $('name').value = Q.get('name') || LS.get('rqchat_name') || '';
 for (const id of ['mode', 'cam', 'cardRes']) { const v = Q.get(id) || LS.get('rqchat_' + id); if (v && [...$(id).options].some(o => o.value === v)) $(id).value = v; }
 if (Q.get('virtual')) $('cam').value = 'none';
@@ -148,11 +148,12 @@ const H = createHensin({
   alwaysScan: () => $('alwaysScan').checked,
   playerId: () => rc && rc.id,
   // hub へは「キャンセル」は通常、「解除カード探索」は変身済みとして伝える（探索中も他の人には変身した姿のまま見せる）
-  onChange: s => { rc && rc.send({ t: 'state', s: s === 'cancel' ? 'idle' : s === 'rscan' ? 'done' : s }); },
+  onChange: s => sendState(s),
 });
 
 /* ---------- 通信 ---------- */
 let rc = null;
+function sendState(s) { rc && rc.send({ t: 'state', s: s === 'cancel' ? 'idle' : s === 'rscan' ? 'done' : s }); }
 const myVrm = { buf: null, name: '' };
 function setNet(t, ok) { $('netSt').textContent = t; $('netSt').className = ok ? 'ok' : 'ng'; netMsg = ok ? '' : t; }
 let netMsg = '未接続（「開始」を押すと接続します）', errMsg = '';
@@ -196,7 +197,7 @@ $('wipeBtn').onclick = async () => {
 let upMsg = '', routeMsg = '';
 async function connect() {
   const code = $('roomCode').value.replace(/\D/g, ''), name = $('name').value.trim() || 'プレイヤー';
-  LS.set('rqchat_code', code); LS.set('rqchat_name', name);
+  LS.set('rqchat_code', code); if (code.length === 6) LS.set('rqgun_code', code); LS.set('rqchat_name', name);   // rqgun_code … ゴーグルモードと共通のコード
   if (rc) rc.close();
   // 受け取り口は await より前に、この接続そのもの（c）に付ける。
   // （以前は await の後でグローバルの rc に付けていたので、VRMのハッシュ計算で失敗すると接続自体が始まらなかった）
@@ -206,6 +207,7 @@ async function connect() {
   c.on('route', r => { routeMsg = r.relay ? '中継サーバー経由で遅い：PCとスマホを同じWi-Fiに' : ''; });
   c.on('room', onRoom);
   c.on('henshin', m => { const r = rigs.get(m.id); if (r) { r.rig.startMask(); r.masked = true; } SFX.other(); });
+  c.on('welcome', () => sendState(H.state));   // hub に残っている前の状態（ゲームから戻った時など）を、今の状態に合わせる
   c.on('reset', () => H.reset());
   c.on('in', onWii);
   c.on('wii', m => { wiiOn = !!m.on; });
