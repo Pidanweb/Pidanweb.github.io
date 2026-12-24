@@ -8,7 +8,7 @@
 //    ・PC中継に自動でつなぐ（goggle.html で入れたコード）
 //    ・ゴーグル表示（2画面・頭の向きで見回す）を自動で始める
 //    ・ゴーグルの「✕ 終了」でロビーへ戻る
-//  ふつうに開いた時は何もしない。
+//  ふつうに開いた時は、スマホなら PC中継への自動接続だけをする（いちばん下の autoLink）。
 //  使っている関数：relayConnect(code) / goggleStart() / goggleStop()（ゲーム本体にあるもの）
 //
 //  もう1つの役目：ボスの状態をPC中継（setup/hub.html）へ送る（下の spectate）。今の hub は受け取るだけで使っていない（撮影の画面に敵を出す時に使う）。
@@ -80,4 +80,13 @@ window.RQ_GOGGLE = 'self';   // goggle.html に「このページは自分で2�
   ov.addEventListener('click', () => { ov.remove(); go(); }, { once:true });
   document.body.appendChild(ov);
   }
+})();
+
+// ===== ふつうにスマホで開いた時（goggle.html の外）も、保存してあるコードで hub へ自動でつなぐ =====
+// これが無いと、ゲームを直接開いた時に「PC中継」の接続ボタンを押すまでリモコンが届かない
+(function autoLink(){
+  if (window.RQ && RQ.gog) return;   // ゴーグルモードの中は、上の処理がつなぐ
+  if (!/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || typeof relayConnect !== 'function') return;
+  let code = ''; try { code = (localStorage.getItem('rqgun_code') || '').replace(/\D/g, ''); } catch (e){}
+  if (code.length === 6) setTimeout(() => { if (!(typeof relay !== 'undefined' && relay.conn)) relayConnect(code); }, 600);
 })();
