@@ -198,7 +198,7 @@ const fakeWii = {
 };
 function code(){ return ($('code').value || '').replace(/\D/g, ''); }
 function relayClose(){
-  clearTimeout(relay.retry);
+  clearTimeout(relay.retry); clearTimeout(relay.wait);
   try { relay.conn && relay.conn.close(); } catch (e){} try { relay.peer && relay.peer.destroy(); } catch (e){}
   relay.conn = relay.peer = null; relay.wiiOn = false; relay.voiceCap = false;
 }
@@ -207,16 +207,29 @@ function relayConnect(){
   if (!relay.want) return;
   if (c.length !== 6){ hubSt('PCなし（⚙でコード）', '#9fb4c8'); return; }
   if (typeof Peer === 'undefined'){ st('❌ PeerJS を読み込めませんでした（ネット接続を確認）'); hubSt('PC ✕ ネットを確認', '#ff6b7a'); return; }
-  hubSt(`PC ${c} 接続中…`, '#ffd35a');
+  // どの段階で止まっているか分かるように、段階ごとに札を変える。15秒たってもつながらなければ、やり直す
+  //   ① サーバーに接続中 … PeerJS のサーバー（ネット）に届いていない
+  //   ② PC を呼び出し中 … サーバーには届いたが、PCとの直接の通信が開かない（スマホとPCのネットワークの組み合わせ）
+  relay.tries = (relay.tries || 0) + 1;
+  const n = relay.tries > 1 ? `（${relay.tries}回目）` : '';
+  hubSt(`① サーバーに接続中…${n}`, '#ffd35a');
   const peer = relay.peer = new Peer();
+  relay.wait = setTimeout(() => {
+    if (relay.peer !== peer || (relay.conn && relay.conn.open)) return;
+    const atPc = !!relay.conn;
+    relayLater(atPc ? `PC中継（コード ${c}）が応答しません。スマホとPCが同じWi-Fiか確かめてください（やり直します）` : 'PeerJS のサーバーにつながりません。スマホのネット接続を確かめてください（やり直します）',
+      atPc ? `② PC ${c} 応答なし・やり直し中` : '① サーバー応答なし・やり直し中');
+  }, 15000);
   peer.on('open', () => {
+    if (relay.peer !== peer) return;
+    hubSt(`② PC ${c} を呼び出し中…${n}`, '#ffd35a');
     const conn = relay.conn = peer.connect('rqgun-' + c, { reliable:true, serialization:'json' });
-    conn.on('open', () => { st('✅ PC中継に接続しました'); hubSt(`PC ${c} ✓`, '#6dffb0'); ls.set('rqgun_code', c); conn.send({ t:'hi' }); });
+    conn.on('open', () => { clearTimeout(relay.wait); relay.tries = 0; st('✅ PC中継に接続しました'); hubSt(`PC ${c} ✓`, '#6dffb0'); ls.set('rqgun_code', c); conn.send({ t:'hi' }); });
     conn.on('data', relayData);
     conn.on('close', () => { if (relay.conn === conn) relayLater('PC中継との接続が切れました（再接続します）', 'PC 切れました・再接続中'); });
     conn.on('error', () => { if (relay.conn === conn) relayLater('PC中継: 通信エラー（再接続します）', 'PC 通信エラー・再接続中'); });
   });
-  peer.on('error', e => relayLater(e.type === 'peer-unavailable' ? `PC中継（コード ${c}）が見つかりません。PCの hub に出ているコードと同じか確かめてください` : 'PC中継: ' + (e.type || e.message),
+  peer.on('error', e => relay.peer === peer && relayLater(e.type === 'peer-unavailable' ? `PC中継（コード ${c}）が見つかりません。PCの hub に出ているコードと同じか確かめてください` : 'PC中継: ' + (e.type || e.message),
     e.type === 'peer-unavailable' ? `PC ${c} が見つかりません（⚙でコード確認）` : 'PC ✕ ' + (e.type || 'エラー')));
 }
 function relayLater(msg, short){
@@ -245,7 +258,8 @@ function relayData(m){
   }
 }
 function relayPause(){ relay.want = false; relayClose(); }
-function relayResume(){ if (relay.want && relay.conn) return; relay.want = true; relayConnect(); }
+// つないでいる最中（peer だけある）も、やり直さない
+function relayResume(){ if (relay.want && (relay.conn || relay.peer)) return; relay.want = true; relayConnect(); }
 
 // ================= ページに見せる窓口（ページからは RQ.gog で使う）=================
 window.RQG = {
