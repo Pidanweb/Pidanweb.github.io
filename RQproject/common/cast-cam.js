@@ -146,5 +146,6 @@ export function createCastCam({ canvas, overlay, getVideo, getPlayers, onStatus 
   function start() { if (running) return; running = true; stage.resize(); tPrev = fpsT = performance.now(); raf = requestAnimationFrame(frame); }
   function stop() { running = false; cancelAnimationFrame(raf); }
   return { start, stop, opt, stage, figs, resetTracks,
+    replay(key) { const f = figs.get(key); if (f && f.rig.vrm) f.rig.startMask(); },   // hub の「変身の演出を見る」
     get running() { return running; }, set mirror(b) { stage.mirror = b; resetTracks(); } };
 }
