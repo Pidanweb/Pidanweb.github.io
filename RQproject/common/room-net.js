@@ -1,7 +1,7 @@
 // =====================================================================
 //  変身ルーム（Chat）の通信まわり（room-net.js）  ※ ES module
 //
-//  ゴーグル（Chat.html）と PC のルームhub（setup/room_hub.html）の両方が読む。
+//  ゴーグル（Chat.html）と PC の hub（setup/hub.html・common/hub-room.js）の両方が読む。
 //    ・約束事（番号ごとの色、最大人数、PeerJS の名前）
 //    ・VRM を小分けにして送る / 受け取って組み立てる。VRM は「ファイル専用の通信路」で送る
 //      （状態や変身の知らせと同じ通信路だと、VRM が詰まったときにそれらまで止まるため）
@@ -26,7 +26,11 @@ export const COLOR_NAMES = { 1: '赤', 2: '青', 3: '黄', 4: '緑' };
 export const STATE_JP = { idle: '通常', scan: 'カード探索', rscan: '解除カード探索', standby: '変身待機', listen: '変身受付', henshin: '変身中', done: '変身済み', cancel: 'キャンセル' };
 export const SITE = 'A';                       // 今は1か所だけ。遠隔参加を足すときに場所ごとに変える
 export const KEEP_OFFLINE_MS = 30 * 60 * 1000; // 切れても番号と状態をこの時間残す
-export const peerName = code => 'rqchat-' + code;
+export const peerName = code => 'rqgun-' + code;   // ゲーム（goggle.html など）と同じ名前 = 同じ hub・同じコード
+// このスマホの番号札。Chat とゲームを行き来しても、hub が同じプレイヤーと分かるようにする（routes.js の RQ.pid() と同じもの）
+export function devicePid() {
+  try { let v = localStorage.getItem('rq_pid'); if (!v) { v = Array.from(crypto.getRandomValues(new Uint8Array(9)), b => b.toString(16).padStart(2, '0')).join(''); localStorage.setItem('rq_pid', v); } return v; } catch (e) { return null; }
+}
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // PeerJS の接続先サーバー（?peer=host:port/path か localStorage の rqchat_peer）。無ければ PeerJS の無料サーバー
@@ -173,7 +177,7 @@ export class RoomClient {
     this.emit('status', { ok: false, msg: '接続中…' });
     const peer = this.peer = new Peer(peerOptions());
     peer.on('open', () => {
-      const c = this.conn = peer.connect(peerName(this.code), { reliable: true, metadata: { role: 'chat' } });
+      const c = this.conn = peer.connect(peerName(this.code), { reliable: true, metadata: { role: 'chat', pid: this.client === 'virtual' ? null : devicePid() } });
       c.on('open', () => {
         let token = null; try { token = localStorage.getItem(this.tokenKey()); } catch (e) {}
         const v = this.vrm;
@@ -184,7 +188,7 @@ export class RoomClient {
       c.on('error', e => this.emit('status', { ok: false, msg: '通信エラー ' + (e.type || e.message) }));
     });
     peer.on('error', e => {
-      if (e.type === 'peer-unavailable') this.retry('ルームが見つかりません（PCで room_hub を開いていますか？）');
+      if (e.type === 'peer-unavailable') this.retry('ルームが見つかりません（PCで setup/hub.html を開いていますか？）');
       else if (e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error' || e.type === 'socket-closed') this.retry('接続用サーバーにつながりません');
       else this.emit('status', { ok: false, msg: 'エラー: ' + (e.type || e.message) });
     });

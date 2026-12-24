@@ -26,9 +26,7 @@
     hub:       'setup/hub.html',                // 剣・ガンナー共通の中継（PCで開く）
     calibrate: 'setup/calibrate.html',          // カメラ2台の位置合わせ（PCで開く）
     goggle:    'goggle.html',                   // ゴーグルモードの入口（スマホで開く）
-    // 変身ルーム（Chat）
-    chat:      'Chat.html',                     // 変身ルーム：ゴーグル側（スマホで開く）
-    roomHub:   'setup/room_hub.html',           // 変身ルーム：PC側のhub
+    chat:      'Chat.html',                     // 変身ルーム（スマホで開く）。PC側は上の hub
   };
 
   // ---------------- ジョブごとの行き先 ----------------
@@ -131,5 +129,22 @@
   let gog = null;
   try { if (window.parent !== window && window.parent.RQG) gog = window.parent.RQG; } catch (e){}
 
-  window.RQ = { BASE, PAGES, JOBS, job, url, go, abs, ls, gog };
+  // ---------------- このスマホの番号札 ----------------
+  // hub が「同じスマホがページを移っただけ」か「別の人が来た」かを見分けるためのもの。Chat（common/room-net.js の devicePid）と同じ値
+  function pid(){
+    let v = ls.get('rq_pid');
+    if (!v){ v = Array.from(crypto.getRandomValues(new Uint8Array(9)), b => b.toString(16).padStart(2, '0')).join(''); ls.set('rq_pid', v); }
+    return v;
+  }
+  // PC中継（hub）へつなぐ時に、番号札を自動で付ける。各ゲームの relayConnect は書きかえなくてよい
+  addEventListener('DOMContentLoaded', () => {
+    const P = window.Peer && window.Peer.prototype; if (!P || P._rqPid) return;
+    const org = P.connect; P._rqPid = true;
+    P.connect = function(id, o){
+      if (/^rqgun-/.test(id) && !(o && o.metadata)) o = Object.assign({}, o, { metadata:{ role:'game', pid:pid() } });
+      return org.call(this, id, o);
+    };
+  });
+
+  window.RQ = { BASE, PAGES, JOBS, job, url, go, abs, ls, gog, pid };
 })();
