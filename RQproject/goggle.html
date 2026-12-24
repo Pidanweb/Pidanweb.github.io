@@ -71,6 +71,12 @@ body.self #gear{display:none}   /* ゲーム中はゲーム自身のバー（✕
 .note{position:fixed;bottom:18%;transform:translateX(-50%);z-index:30;display:none;max-width:30vw;padding:4px 10px;border-radius:6px;
   background:rgba(0,0,0,.7);color:#ffd35a;font-size:11px;line-height:1.4;text-align:center;pointer-events:none}
 body.unsup .note{display:block}
+/* PC中継（hub）につながっているかの小さな札。左右の目に1つずつ。押すと設定パネル */
+.hub{position:fixed;top:11%;transform:translateX(-50%);z-index:30;display:none;padding:2px 8px;border-radius:6px;border:1px solid;
+  background:rgba(0,0,0,.6);font:600 11px "Noto Sans JP",sans-serif;white-space:nowrap;cursor:pointer;color:#ffd35a;border-color:#ffd35a}
+body.on .hub{display:block}
+body.self .hub{display:none}   /* ゲーム中はゲーム自身がPC中継につなぐ */
+#code.need{border-color:var(--ng);box-shadow:0 0 0 2px var(--ng)}
 </style>
 </head>
 <body>
@@ -78,6 +84,8 @@ body.unsup .note{display:block}
 <button id="gear" title="設定">⚙</button>
 <div class="note" data-eye="0" style="left:25%">このページはゴーグル表示に対応していません<br>Wiiの HOME でロビーへ戻ります</div>
 <div class="note" data-eye="1" style="left:75%">このページはゴーグル表示に対応していません<br>Wiiの HOME でロビーへ戻ります</div>
+<div class="hub" style="left:25%"></div>
+<div class="hub" style="left:75%"></div>
 
 <div id="panel">
   <div class="box">
@@ -85,7 +93,7 @@ body.unsup .note{display:block}
     <div class="lead">スマホを横向きにしてゴーグルに入れたまま、タイトル → ロビー → クエストまで進めます。<br>
       先にPCで <b>setup/hub.html</b>（PC中継）を開いておくと、Wiiリモコンで操作できます。</div>
     <div class="row">PC中継のコード <input type="text" id="code" inputmode="numeric" maxlength="6" placeholder="000000"></div>
-    <small>PC中継の画面に出ている6桁。空のままでも始められます（そのときはWiiリモコンが使えません）。</small>
+    <small>PCの setup/hub.html に出ている6桁。PCなしで遊ぶ時は「PCなしで始める」（そのときはリモコンが使えません）。</small>
     <label class="sl">メニューの文字の大きさ <b id="uiV">50</b>%<input type="range" id="ui" min="30" max="100" step="1" value="50"></label>
     <small>画面はYouTubeのVR表示と同じく、左右それぞれ円の窓で、映像の中心をレンズの中心に合わせて表示します。</small>
     <div class="cal">
@@ -101,7 +109,7 @@ body.unsup .note{display:block}
     <div class="row"><label><input type="checkbox" id="pass" checked> 背景にカメラ映像（周りが見える）</label></div>
     <div class="row"><label><input type="checkbox" id="log"> ゲーム中に判定ログを表示する</label></div>
     <small>ふだんはOFFでOK（調整・不具合の確認用）。ゲーム中も Wii の HOME → メニューで切り替えられます。</small>
-    <div class="btns" id="bStartRow"><button class="main" id="bStart">🥽 開始</button></div>
+    <div class="btns" id="bStartRow"><button class="main" id="bStart">🥽 開始</button><button id="bNoPc" hidden>PCなしで始める</button></div>
     <div class="btns" id="bMenuRow" hidden><button class="main" id="bResume">▶ 戻る</button><button id="bExit">✕ 通常の表示に戻る</button></div>
     <div id="st"></div>
   </div>
@@ -118,6 +126,9 @@ const ls = {
 };
 const L = $('L'), R = $('R');
 const st = t => $('st').textContent = t;
+// ゴーグル中に見える「PC中継につながっているか」の札（設定パネルの #st は開始すると見えなくなるので）
+const hubSt = (t, col) => document.querySelectorAll('.hub').forEach(b => { b.textContent = t; b.style.color = b.style.borderColor = col; });
+document.querySelectorAll('.hub').forEach(b => b.onclick = () => showPanel(true));
 
 // ================= 設定（ゲームと同じ保存場所を使う）=================
 const S = { ui:.5, pass:true };
@@ -193,20 +204,23 @@ function relayClose(){
 }
 function relayConnect(){
   const c = code(); relayClose();
-  if (!relay.want || c.length !== 6) return;
-  if (typeof Peer === 'undefined'){ st('❌ PeerJS を読み込めませんでした（ネット接続を確認）'); return; }
+  if (!relay.want) return;
+  if (c.length !== 6){ hubSt('PCなし（⚙でコード）', '#9fb4c8'); return; }
+  if (typeof Peer === 'undefined'){ st('❌ PeerJS を読み込めませんでした（ネット接続を確認）'); hubSt('PC ✕ ネットを確認', '#ff6b7a'); return; }
+  hubSt(`PC ${c} 接続中…`, '#ffd35a');
   const peer = relay.peer = new Peer();
   peer.on('open', () => {
     const conn = relay.conn = peer.connect('rqgun-' + c, { reliable:true, serialization:'json' });
-    conn.on('open', () => { st('✅ PC中継に接続しました'); ls.set('rqgun_code', c); conn.send({ t:'hi' }); });
+    conn.on('open', () => { st('✅ PC中継に接続しました'); hubSt(`PC ${c} ✓`, '#6dffb0'); ls.set('rqgun_code', c); conn.send({ t:'hi' }); });
     conn.on('data', relayData);
-    conn.on('close', () => { if (relay.conn === conn) relayLater('PC中継との接続が切れました（再接続します）'); });
-    conn.on('error', () => { if (relay.conn === conn) relayLater('PC中継: 通信エラー（再接続します）'); });
+    conn.on('close', () => { if (relay.conn === conn) relayLater('PC中継との接続が切れました（再接続します）', 'PC 切れました・再接続中'); });
+    conn.on('error', () => { if (relay.conn === conn) relayLater('PC中継: 通信エラー（再接続します）', 'PC 通信エラー・再接続中'); });
   });
-  peer.on('error', e => relayLater(e.type === 'peer-unavailable' ? 'PC中継が見つかりません（PCで setup/hub.html を開いていますか？）' : 'PC中継: ' + (e.type || e.message)));
+  peer.on('error', e => relayLater(e.type === 'peer-unavailable' ? `PC中継（コード ${c}）が見つかりません。PCの hub に出ているコードと同じか確かめてください` : 'PC中継: ' + (e.type || e.message),
+    e.type === 'peer-unavailable' ? `PC ${c} が見つかりません（⚙でコード確認）` : 'PC ✕ ' + (e.type || 'エラー')));
 }
-function relayLater(msg){
-  st(msg); setWii(false);
+function relayLater(msg, short){
+  st(msg); hubSt(short || 'PC ✕', '#ff6b7a'); setWii(false);
   clearTimeout(relay.retry); if (relay.want) relay.retry = setTimeout(relayConnect, 3000);
 }
 function setWii(on){
@@ -406,7 +420,13 @@ function startPage(){
   try { if (p){ const x = new URL(p, RQ.BASE); if (x.origin === location.origin) u = x.href; } } catch (e){}
   return u || RQ.url('title');
 }
-async function start(){
+async function start(noPc){
+  // コードが入っていないと、PCの hub につながらないまま黙って始まってしまう（hub では「空き」のまま）。先に止めて知らせる
+  if (noPc !== true && code().length !== 6){
+    st('⚠ PCの setup/hub.html に出ている6桁のコードを入れてから「開始」を押してください。\nPCを使わずに遊ぶ時は「PCなしで始める」。');
+    $('code').classList.add('need'); $('bNoPc').hidden = false; $('code').focus(); return;
+  }
+  $('code').classList.remove('need');
   // ここはボタンを押した直後（ユーザー操作の中）なので、全画面・向きセンサーの許可・音を有効にできる
   try { if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission(); } catch (e){}
   try { const AC = new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); setTimeout(() => AC.close(), 300); } catch (e){}
@@ -441,7 +461,9 @@ function showPanel(on){
   $('panel').classList.toggle('over', mode !== 'off');
   $('bStartRow').hidden = mode !== 'off'; $('bMenuRow').hidden = mode === 'off';
 }
-$('bStart').onclick = start;
+$('bStart').onclick = () => start(false);
+$('bNoPc').onclick = () => start(true);
+$('code').addEventListener('input', () => { if (code().length === 6) $('code').classList.remove('need'); });
 $('bResume').onclick = () => {
   showPanel(false);
   if (mode === '2d' && code().length === 6 && (!relay.conn || code() !== ls.get('rqgun_code'))){ relay.want = true; relayConnect(); }
