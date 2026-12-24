@@ -63,6 +63,16 @@ window.RQ_GOGGLE = 'self';   // goggle.html に「このページは自分で2�
   if (code.length === 6 && typeof relayConnect === 'function'){
     if (el('rlCode')) el('rlCode').value = code;
     relayConnect(code);
+    // 切れたら自動でつなぎ直す（ゲーム本体の relayConnect は1回つなぐだけで、切れても・hub が見つからなくても、そのままになっていた）。
+    // 同じスマホの番号札で入り直すので、hub では同じ番号・同じコントローラーの割り当てのまま戻る
+    if (typeof relay !== 'undefined'){
+      let tried = performance.now();
+      setInterval(() => {
+        if (relay.conn && relay.conn.open){ tried = performance.now(); return; }
+        if (performance.now() - tried < 8000) return;   // つないでいる最中は待つ
+        tried = performance.now(); try { relayConnect(G.code() || code); } catch (e){}
+      }, 1000);
+    }
   }
   if (el('xrPass')) el('xrPass').checked = G.pass();
   if (el('xrSbs')) el('xrSbs').checked = true;

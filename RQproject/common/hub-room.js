@@ -52,17 +52,23 @@ export function createRoom({ log = () => {}, onStatus = () => {}, onCode = () =>
   }
 
   /* ---------- PeerJS ---------- */
-  let peer = null, code = null;
+  let peer = null, code = null, keepUntil = 0;   // keepUntil … この時刻までは、前と同じコードを取り戻すまで待つ
   const newCode = () => String(Math.floor(100000 + Math.random() * 900000)), save = () => { try { localStorage.setItem(CODE_KEY, code); } catch (e) {} };
   function start(force) {
     try { code = force ? null : localStorage.getItem(CODE_KEY); } catch (e) {}
-    if (!code) code = newCode();
+    if (!code) { code = newCode(); keepUntil = 0; } else if (!keepUntil) keepUntil = performance.now() + 60000;
     if (peer) try { peer.destroy(); } catch (e) {}
     onStatus('接続用サーバーにつないでいます…', 'wait');
     const me = peer = new Peer(peerName(code), peerOptions());
-    me.on('open', () => { save(); onCode(code); onStatus('待機中（スマホの接続を待っています）', 'ok'); });
+    me.on('open', () => { keepUntil = 0; save(); onCode(code); onStatus('待機中（スマホの接続を待っています）', 'ok'); });
     me.on('error', e => {
-      if (e.type === 'unavailable-id') { code = newCode(); save(); setTimeout(() => start(false), 300); return; }
+      if (e.type === 'unavailable-id') {
+        // このページを開き直した直後は、PeerJS のサーバーに前の接続がしばらく残っていて「使用中」になる。
+        // すぐ新しいコードに変えると、スマホ（特にゴーグル）は古いコードを探し続けてつながらないので、1分までは同じコードで待つ
+        if (me !== peer) return;
+        if (keepUntil && performance.now() < keepUntil) { onCode(code); onStatus(`前のコード ${code} を取り戻しています…（開き直した直後は少しかかります）`, 'wait'); setTimeout(() => { if (me === peer) start(false); }, 2000); return; }
+        code = newCode(); save(); keepUntil = 0; log('前のコードが使えないので、新しいコードにしました。スマホにも新しいコードを入れてください', '#ffd35a'); setTimeout(() => start(false), 300); return;
+      }
       onStatus('エラー: ' + (e.type || e.message), 'ng'); log('PeerJSエラー: ' + (e.type || e.message), '#ff6b7a');
     });
     me.on('disconnected', () => { if (me !== peer) return; onStatus('再接続中…', 'ng'); setTimeout(() => { if (me === peer && !me.destroyed) try { me.reconnect(); } catch (e) {} }, 1000); });
