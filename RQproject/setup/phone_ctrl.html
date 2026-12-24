@@ -256,6 +256,8 @@ function sendFrame(){
   const now = performance.now(); if (now - lastSend < 14) return; lastSend = now;   // 最大 約60回/秒
   send({ t:'pm', n:seq++, ts:now, a:S.a, la:S.la, g:S.g, o:S.o, iv:S.iv, wb:wb() });
 }
+// このスマホの番号札（つなぎ直した時に、hub で同じコントローラーとして送り先を引き継ぐ）
+function ctrlPid(){ try { let v = localStorage.getItem('rq_pid'); if (!v){ v = Array.from(crypto.getRandomValues(new Uint8Array(9)), b => b.toString(16).padStart(2, '0')).join(''); localStorage.setItem('rq_pid', v); } return v; } catch (e){ return null; } }
 function connect(code){
   if (typeof Peer === 'undefined'){ st('peerSt', '❌ PeerJS を読み込めませんでした（ネット接続を確認）', 'ng'); return; }
   code = String(code || '').replace(/\D/g, ''); if (code.length !== 6){ st('peerSt', '6桁のコードを入力してください', 'ng'); return; }
@@ -263,7 +265,7 @@ function connect(code){
   st('peerSt', '接続中…'); log('connecting to rqgun-' + code);
   peer = new Peer();
   peer.on('open', id => {
-    const c = conn = peer.connect('rqgun-' + code, { reliable:true, serialization:'json', metadata:{ role:'ctrl' } });
+    const c = conn = peer.connect('rqgun-' + code, { reliable:true, serialization:'json', metadata:{ role:'ctrl', pid:ctrlPid() } });
     c.on('open', () => {
       st('peerSt', '✅ PCに接続しました', 'ok'); try { localStorage.setItem('rqgun_ctrl_code', code); } catch (e){}
       send({ t:'phi', ua:navigator.userAgent, w:screen.width, h:screen.height, motion:typeof DeviceMotionEvent !== 'undefined', perm:typeof (window.DeviceMotionEvent && DeviceMotionEvent.requestPermission) === 'function' });
