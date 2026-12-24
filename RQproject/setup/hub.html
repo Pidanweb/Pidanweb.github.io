@@ -31,9 +31,6 @@
   table{border-collapse:collapse;width:100%} th,td{border-bottom:1px solid #7ae7ff22;padding:6px;text-align:left;font-size:13px} th{color:#9fc7d0}
   td button{padding:4px 8px;font-size:12px}
   .dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px} .muted{opacity:.45} .wait{color:#ffd35a}
-  details{border:1px solid #7ae7ff44;border-radius:10px;padding:10px 14px;margin-bottom:12px;background:#061418}
-  summary{cursor:pointer;font-size:15px;font-weight:700;color:#ffd35a}
-  details>section{border:0;padding:8px 0 0;margin:0} details>section>h2{display:none}
   button.on{background:#7ae7ff;color:#04202a;font-weight:700} button:disabled{opacity:.4;cursor:default}
   #castBox{position:relative;width:100%;max-width:min(100%,calc(70vh*16/9));aspect-ratio:16/9;margin:0 auto 8px;background:#000;border:1px solid #7ae7ff55;border-radius:8px;overflow:hidden}
   #castBox canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
@@ -52,16 +49,7 @@
     <span class="st" id="peerSt">接続準備中…</span>
     <button id="newCode">コードを変える</button>
   </header>
-  <small style="margin:-6px 0 10px">スマホで開くページは全部<b>このコード</b>です：<a id="titleLink" href="../RQ_index.html" target="_blank">タイトル</a>・<a id="goLink" href="../goggle.html" target="_blank">ゴーグルモード</a>（ゲーム）・<a id="chatLink" href="../Chat.html" target="_blank">Chat</a>（変身）・<a id="pcLink" href="phone_ctrl.html" target="_blank">スマホコントローラー</a>（手に持つ）。　⚠ このページは<b>画面に表示したまま</b>に（裏に回すと映像と認識が止まります）。</small>
-
-  <details id="join" open>
-    <summary>📱 スマホをつなぐ（QRコード）</summary>
-    <div class="row" style="margin-top:8px;align-items:center">
-      <div id="qr" style="background:#fff;border-radius:8px;padding:8px;line-height:0;min-width:120px;min-height:120px"></div>
-      <div style="flex:1 1 260px"><b>スマホのカメラで読み取るだけでつながります。</b>タイトルが開き、そのままロビー・ゲーム・Chat のどれに進んでも同じ番号です。<br>
-      <small>一度つなげば、次からはスマホでどのページを開いても自動でつながります。つながると、下の「プレイヤー」の表に出ます。</small><small id="qrNote" class="ng"></small></div>
-    </div>
-  </details>
+  <small style="margin:-6px 0 10px">⚠ このページは<b>画面に表示したまま</b>にしてください（裏に回すと映像と認識が止まります）。</small>
 
   <section>
     <h2>📹 画面（カメラの映像に、変身したアバターを重ねる）</h2>
@@ -80,33 +68,25 @@
       <button id="castUse1" class="on">カメラ1（1キー）</button><button id="castUse2" disabled>カメラ2（2キー）</button>
       <button id="castFull">⛶ 全画面（Fキー）</button>
       <label>アバターの大きさ <input type="range" id="castSize" min="0.9" max="1.6" step="0.01" value="1.15" style="vertical-align:middle"> <b id="castSizeV">1.15</b></label>
-      <label><input type="checkbox" id="castNames"> 名前</label>
-      <label><input type="checkbox" id="castBones"> 骨</label>
       <label><input type="checkbox" id="castMirror"> 鏡写し</label>
-    </div>
-    <div class="row">
-      <small>スマホなしで試す：</small>
-      <label><input type="checkbox" id="castAlways"> 変身していなくても重ねる</label>
-      <input type="file" id="castVrm" accept=".vrm" style="font-size:12px;color:#9fdcea">
-      <button id="castHen" style="display:none">変身の演出を見る</button><button id="castVrmX" style="display:none">試し用のVRMをやめる</button>
     </div>
   </section>
 
   <section>
-    <h2>プレイヤー（最大4人・スマホ1台につき1人。タイトル・ロビー・ゲーム・Chat 共通）</h2>
+    <h2>プレイヤー（最大4人・スマホ1台につき1人）</h2>
     <table>
-      <thead><tr><th>番号</th><th>名前</th><th>接続</th><th>変身</th><th>変身後のVRM（Chat）</th><th>カメラ</th><th>操作</th></tr></thead>
+      <thead><tr><th>番号</th><th>名前</th><th>接続</th><th>変身</th><th>変身後のVRM</th><th>操作</th></tr></thead>
       <tbody id="players"></tbody>
     </table>
     <small>Chat で変身してからゲームへ移っても、番号と変身はそのまま続きます。切れても30分は番号が残ります。<br>
-    カメラに2人以上映ったら、<b>左の人から順に</b>若い番号になります。違う人に付いたら「⇄ 体を入れ替え」。</small>
+    カメラに2人以上映ったら、<b>左の人から順に</b>若い番号になります。</small>
   </section>
 
   <section>
     <h2>コントローラー（だれの操作にするか）</h2>
     <div class="row"><button id="wiiBtn">＋ Wiiリモコンをつなぐ</button> <span class="st" id="wiiSt">Chrome / Edge で開いてください</span></div>
     <table><thead><tr><th>コントローラー</th><th>送り先</th><th>受信</th></tr></thead><tbody id="ctrls"></tbody></table>
-    <small>つなぐと、まだ持っていない人へ自動で割り当てます。WiiリモコンのLEDは番号の位置に点きます。スマホコントローラーは、手に持つスマホで上のリンクを開いてつなぎます。</small>
+    <small>つなぐと、まだ持っていない人へ自動で割り当てます。WiiリモコンのLEDは番号の位置に点きます。スマホコントローラーは、手に持つスマホで setup/phone_ctrl.html を開き、上のコードでつなぎます。スマホを替えた時は、ここで送り先を選び直してください。</small>
   </section>
 
   <section>
@@ -130,8 +110,6 @@
     <small>先に calibrate.html で測定を済ませてください（同じサイトで開けば、保存された結果をそのまま読みます）。<br>
     キャリブレーションのページはカメラを使うので、カメラを開始する前に閉じてください。</small>
   </section>
-  <details>
-    <summary>🎤 音声認識（PCのマイク）</summary>
   <section>
     <h2>🎤 音声認識（PCのマイク）</h2>
     <label><input type="checkbox" id="voiceOn" checked> タイトルの「ハロー・ニューワールド」をPCのマイクで聞き取る</label>
@@ -142,10 +120,6 @@
     最初に「🎤 マイクを許可」を押しておいてください。Chrome / Edge で、このページを画面に出したままにしてください。</small>
   </section>
 
-  </details>
-
-  <details>
-    <summary>🖱 マウス中継（PCのマウス → スマホ）</summary>
   <section>
     <h2>🖱 マウス中継（PCのマウス → スマホ）</h2>
     <div id="mousePad" tabindex="0" style="margin-top:4px;height:110px;border:2px dashed #7ae7ff88;border-radius:10px;display:grid;place-items:center;text-align:center;cursor:pointer;color:#9fdcea;user-select:none">
@@ -156,10 +130,6 @@
     ガンナー体験版：左クリック＝射撃 / 右クリック＝リロード / ホイール＝武器の持ち替え（狙いは頭の向き）</small>
   </section>
 
-  </details>
-
-  <details>
-    <summary>🎯 スマホコントローラーの確認・技の測定</summary>
   <section>
     <h2>📱 スマホコントローラー（スマホのセンサーで操作・テスト中）</h2>
     <div class="row"><label>見る・測るコントローラー <select id="pcSel"><option>—</option></select></label> <span class="st" id="pcSt">未接続</span></div>
@@ -217,12 +187,10 @@
     </div>
   </section>
 
-  </details>
-
-  <details open>
-    <summary>ログ</summary>
-    <div id="log" style="margin-top:8px"></div>
-  </details>
+  <section>
+    <h2>ログ</h2>
+    <div id="log"></div>
+  </section>
 </main>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -257,23 +225,11 @@ function log(t, col){
 
 // ================= 参加者（スマホ）=================
 const room = createRoom({ log, onGame, onCtrl:pcAccept, onChange:render,
-  onStatus:(t, c) => st('peerSt', t, c), onCode:c => { $('code').textContent = c; links(c); },
-  onJoin:p => { $('join').open = false; autoAssign(true); greet(p.id); } });
+  onStatus:(t, c) => st('peerSt', t, c), onCode:c => { $('code').textContent = c; },
+  onJoin:p => { autoAssign(); greet(p.id); } });
 const isGame = id => { const p = room.slots[id]; return !!p && p.kind === 'game'; };
 // つながったスマホへ、今の状態をまとめて送る（Chat は Wii の有無だけ使う）
 function greet(id){ sendWiiState(id); if (isGame(id)){ sendVoiceCap(id); sendCal(id); sendCtrlState(id); } }
-function links(c){   // スマホで開くページのリンク
-  for (const [id, page, k] of [['titleLink', '../RQ_index.html', 'code'], ['goLink', '../goggle.html', 'code'], ['chatLink', '../Chat.html', 'room'], ['pcLink', 'phone_ctrl.html', 'code']]){ const u = new URL(page, location.href); if (k) u.searchParams.set(k, c); $(id).href = u.href; }
-  drawQR($('titleLink').href);
-}
-function drawQR(url){
-  const local = /^(localhost|127\.|\[::1\])/.test(location.host) || location.protocol === 'file:';
-  $('qrNote').textContent = local ? '⚠ このPCの中だけのアドレスで開いているので、スマホからは開けません。GitHub Pages のアドレスで hub を開いてください。' : '';
-  const draw = () => { const q = qrcode(0, 'M'); q.addData(url); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize:4, margin:0, scalable:false }); };
-  if (window.qrcode){ draw(); return; }
-  const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js'; s.onload = () => drawQR($('titleLink').href);
-  s.onerror = () => { $('qr').textContent = ''; $('qrNote').textContent = 'QRコードを作れませんでした。スマホで上のページを開いて、コードを入れてください。'; }; document.head.appendChild(s);
-}
 $('newCode').onclick = () => { if (room.list().some(p => p.online) && !confirm('接続中のスマホは切断されます。コードを変えますか？')) return; room.start(true); };
 const sendVoiceCap = id => room.send(id, { t:'voiceCap', ok:!!SRC && $('voiceOn').checked });
 
@@ -299,17 +255,16 @@ function patch(tb, rows){
   });
 }
 function render(){
-  const act = room.active(), now = performance.now();
+  const now = performance.now();
   patch($('players'), Array.from({ length:MAX_PLAYERS }, (_, k) => {
     const i = k + 1, p = room.slots[i], no = `<span class="dot" style="background:${COLORS[i]}"></span>${i} ${COLOR_NAMES[i]}`;
-    if (!p) return { cls:'muted', cells:[no, '空き'], span:6 };
+    if (!p) return { cls:'muted', cells:[no, '空き'], span:5 };
     const quiet = p.online && p.kind === 'chat' && now - p.lastAt > 5000;
     const net = !p.online ? '<span class="ng">切断中</span>' : quiet ? `<span class="wait">応答なし ${Math.round((now - p.lastAt)/1000)}秒</span>` : `<span class="ok">${p.kind === 'chat' ? 'Chat' : 'ゲーム'}</span>`;
     const route = p.online && p.route ? (p.route.relay ? ' <span class="ng" title="PCとスマホを同じWi-Fiにすると直接つながります">中継（遅い）</span>' : ' 直接') + (p.route.rtt != null ? ' ' + p.route.rtt + 'ms' : '') : '';
     const v = !p.vrm ? '<span class="muted">なし</span>' : esc(p.vrm.name || '') + ' ' + (room.vrms.has(p.vrm.hash) ? '<span class="ok">✓</span>' : p.upload != null ? `<span class="wait">受信中 ${Math.round(p.upload*100)}%</span>` : '<span class="wait">待ち</span>');
-    const see = ['m', 's'].filter(c => cams[c].stream && cams[c].who.get(i, now)).map(c => c === 'm' ? '1' : '2').join('・');
-    return { cells:[no, esc(p.name), net + route, `<span class="${p.state === 'done' ? 'ok' : p.state === 'idle' ? '' : 'wait'}">${STATE_JP[p.state] || esc(p.state)}</span>`, v, see ? see + ' に映っている' : '—',
-      `<button data-a="swap" data-id="${i}" ${act.length > 1 && act.includes(i) ? '' : 'disabled'}>⇄ 体を入れ替え</button> <button data-a="reset" data-id="${i}">変身解除</button> <button data-a="kick" data-id="${i}">外す</button>`] };
+    return { cells:[no, esc(p.name), net + route, `<span class="${p.state === 'done' ? 'ok' : p.state === 'idle' ? '' : 'wait'}">${STATE_JP[p.state] || esc(p.state)}</span>`, v,
+      `<button data-a="reset" data-id="${i}">変身解除</button> <button data-a="kick" data-id="${i}">外す</button>`] };
   }));
   renderCtrls();
 }
@@ -317,14 +272,7 @@ $('players').onclick = e => {
   const b = e.target.closest('button'); if (!b) return; const id = +b.dataset.id;
   if (b.dataset.a === 'reset') room.reset(id);
   else if (b.dataset.a === 'kick'){ for (const d of [...wiis, ...ctrls]) if (d.to === id){ assign(d, 0); d.hand = false; } room.kick(id); }   // hand を戻す：つなぎ直したら、また自動で割り当てる
-  else swapBody(id);
 };
-function swapBody(a){   // 次の番号の人と、カメラの対応を入れ替える
-  const L = room.active(), i = L.indexOf(a); if (i < 0 || L.length < 2) return; const b = L[(i + 1) % L.length];
-  for (const c of [cams.m, cams.s]) c.who.swap(a, b);
-  const A = feetOf[a], B = feetOf[b]; feetOf[a] = B; feetOf[b] = A; if (cast) cast.resetTracks(); log(`${a}番と${b}番の体を入れ替えました`);
-}
-
 // ================= 音声認識（PCのマイク）=================
 // スマホのⒶを押している間（{t:'voice', cmd:'start'} 〜 'stop'）だけ聞き取り、候補をそのままスマホへ送る。
 // 「ハロー・ニューワールド」かどうかの判定はスマホ側（RQ_index.html）がする
@@ -389,16 +337,13 @@ function assign(d, to){
   if (d.dev) setLed(d);
   for (const id of new Set([old, to])) if (id){ sendWiiState(id); sendCtrlState(id); }
 }
-// 送り先が決まっていないものを、まだ持っていない人へ割り当てる。
-// 送り先の人が切れたままなら、今つながっている人へ移す（スマホを替えた・番号が変わった時に、リモコンが届かなくなるのを防ぐ）
-// now … true なら、ページの移動中かもしれない人（切れて8秒以内）も待たずに移す（別の人がつながった瞬間に使う）
-function autoAssign(now){
-  const on = room.list().filter(p => p.online).map(p => p.id), here = now ? on : room.active(); let ch = false;
+// つないだ時に、まだ持っていない人へ割り当てる。一度決まった送り先は、相手が切れても変えない（同じスマホがつながり直せば、そのまま届く）
+function autoAssign(){
   for (const L of [wiis, ctrls]) for (const d of L){
-    if (d.hand || (d.to && here.includes(d.to))) continue;
-    const id = on.find(i => !L.some(x => x.to === i)); if (id){ assign(d, id); ch = true; log(`${d.dev ? 'Wiiリモコン' : 'スマホコントローラー #' + d.no} → ${id}番へ送ります`, COLORS[id]); }
+    if (d.to || d.hand) continue;
+    const id = room.active().find(i => !L.some(x => x.to === i)); if (id) assign(d, id);
   }
-  if (ch) renderCtrls();
+  renderCtrls();
 }
 function renderCtrls(){
   const opt = to => Array.from({ length:MAX_PLAYERS + 1 }, (_, i) => `<option value="${i}" ${to === i ? 'selected' : ''}>${i ? i + '番 ' + COLOR_NAMES[i] + (room.slots[i] ? '・' + esc(room.slots[i].name) : '（空き）') : '送らない'}</option>`).join('');
@@ -433,7 +378,7 @@ if ('hid' in navigator){
     const [w] = wiis.splice(i, 1); st('wiiSt', 'Wiiリモコンが切断されました', 'ng'); if (w.to) sendWiiState(w.to); renderCtrls();
   });
 }
-setInterval(() => { for (const w of wiis){ w.rate = w.n; w.n = 0; } autoAssign(); render(); }, 1000);
+setInterval(() => { for (const w of wiis){ w.rate = w.n; w.n = 0; } render(); }, 1000);
 
 // ================= 📱 スマホコントローラー（手に持つスマホのセンサー → このページ）=================
 // phone_ctrl.html が PeerJS で metadata:{role:'ctrl'} を付けてつないでくる。
@@ -933,13 +878,12 @@ function drawMap(){
 }
 
 // ================= 📹 画面（実写にアバターを重ねる：common/cast-cam.js）=================
-let cast = null, testVrm = null, testAt = 0;
+let cast = null;
 const castMsg = t => { const e = $('castMsg').firstElementChild; if (e.textContent !== t) e.textContent = t; };
 function castPlayers(){
   const now = performance.now(), ids = people();
-  return ids.map((id, i) => {
-    const p = room.slots[id], person = cams[view].who.get(id, now), base = { key:id, color:COLORS[id], label:p ? p.name : 'テスト', person };
-    if (testVrm && i === 0) return { ...base, vrm:testVrm, on:true, age:now - testAt };   // 試し用のVRMは、いちばん若い番号の人に着せる
+  return ids.map(id => {
+    const p = room.slots[id], person = cams[view].who.get(id, now), base = { key:id, color:COLORS[id], label:p ? p.name : '', person };
     const v = p && p.vrm && room.vrms.get(p.vrm.hash);
     return { ...base, vrm:v ? { hash:p.vrm.hash, buf:v.buf } : null, on:!!p && (p.state === 'henshin' || p.state === 'done'), age:p && p.henshinAt ? now - p.henshinAt : null };
   });
@@ -959,20 +903,14 @@ function castStatus(s){
 }
 function castApply(){
   $('castSizeV').textContent = (+$('castSize').value).toFixed(2); if (!cast) return;
-  Object.assign(cast.opt, { size:+$('castSize').value, always:$('castAlways').checked, bones:$('castBones').checked, names:$('castNames').checked });
+  cast.opt.size = +$('castSize').value;
   if (cast.stage.mirror !== $('castMirror').checked) cast.mirror = $('castMirror').checked;
 }
-{ const z = +(LSG('rqcast_size') || 0); if (z >= .9 && z <= 1.6) $('castSize').value = z; $('castMirror').checked = LSG('rqcast_mirror') === '1'; $('castNames').checked = LSG('rqcast_names') === '1'; castApply(); }
+{ const z = +(LSG('rqcast_size') || 0); if (z >= .9 && z <= 1.6) $('castSize').value = z; $('castMirror').checked = LSG('rqcast_mirror') === '1'; castApply(); }
 $('castSize').oninput = e => { LSS('rqcast_size', e.target.value); castApply(); };
 $('castMirror').onchange = e => { LSS('rqcast_mirror', e.target.checked ? '1' : '0'); castApply(); };
-$('castNames').onchange = e => { LSS('rqcast_names', e.target.checked ? '1' : '0'); castApply(); };
-$('castBones').onchange = $('castAlways').onchange = castApply;
 $('castUse1').onclick = () => useCam('m'); $('castUse2').onclick = () => useCam('s');
 $('castFull').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else $('castBox').requestFullscreen().catch(() => {}); };
-const testUI = () => { $('castHen').style.display = $('castVrmX').style.display = testVrm ? '' : 'none'; };
-$('castVrm').onchange = async e => { const f = e.target.files[0]; if (!f) return; testVrm = { hash:'test-' + f.name + f.size + performance.now(), buf:await f.arrayBuffer() }; testAt = performance.now(); testUI(); };
-$('castVrmX').onclick = () => { testVrm = null; $('castVrm').value = ''; testUI(); };
-$('castHen').onclick = () => { if (cast && testVrm) cast.replay(people()[0]); };
 addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
   if (e.key === '1') useCam('m'); else if (e.key === '2') useCam('s'); else if (e.key.toLowerCase() === 'f') $('castFull').click();
@@ -997,7 +935,7 @@ function loop(){
   $('feetV').textContent = txt.join('　') || '—'; $('srcV').textContent = src.join(' / ') || '-';
 }
 requestAnimationFrame(loop);
-window.HUB = { room, bc, dual, cams, feetOf, wiis, ctrls, assign, swapBody, get cast(){ return cast; }, get running(){ return running; } };   // デバッグ用
+window.HUB = { room, bc, dual, cams, feetOf, wiis, ctrls, assign, get cast(){ return cast; }, get running(){ return running; } };   // デバッグ用
 loadCal(); camUI().catch(() => {}); camBtns(); render();
 room.start(false);
 </script>
