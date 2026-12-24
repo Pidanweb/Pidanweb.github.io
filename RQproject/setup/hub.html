@@ -52,7 +52,16 @@
     <span class="st" id="peerSt">接続準備中…</span>
     <button id="newCode">コードを変える</button>
   </header>
-  <small style="margin:-6px 0 10px">スマホで開くページは3つとも<b>このコード</b>です：<a id="goLink" href="../goggle.html" target="_blank">ゴーグルモード</a>（ゲーム）・<a id="chatLink" href="../Chat.html" target="_blank">Chat</a>（変身）・<a id="pcLink" href="phone_ctrl.html" target="_blank">スマホコントローラー</a>（手に持つ）。　⚠ このページは<b>画面に表示したまま</b>に（裏に回すと映像と認識が止まります）。</small>
+  <small style="margin:-6px 0 10px">スマホで開くページは全部<b>このコード</b>です：<a id="titleLink" href="../RQ_index.html" target="_blank">タイトル</a>・<a id="goLink" href="../goggle.html" target="_blank">ゴーグルモード</a>（ゲーム）・<a id="chatLink" href="../Chat.html" target="_blank">Chat</a>（変身）・<a id="pcLink" href="phone_ctrl.html" target="_blank">スマホコントローラー</a>（手に持つ）。　⚠ このページは<b>画面に表示したまま</b>に（裏に回すと映像と認識が止まります）。</small>
+
+  <details id="join" open>
+    <summary>📱 スマホをつなぐ（QRコード）</summary>
+    <div class="row" style="margin-top:8px;align-items:center">
+      <div id="qr" style="background:#fff;border-radius:8px;padding:8px;line-height:0;min-width:120px;min-height:120px"></div>
+      <div style="flex:1 1 260px"><b>スマホのカメラで読み取るだけでつながります。</b>タイトルが開き、そのままロビー・ゲーム・Chat のどれに進んでも同じ番号です。<br>
+      <small>一度つなげば、次からはスマホでどのページを開いても自動でつながります。つながると、下の「プレイヤー」の表に出ます。</small><small id="qrNote" class="ng"></small></div>
+    </div>
+  </details>
 
   <section>
     <h2>📹 画面（カメラの映像に、変身したアバターを重ねる）</h2>
@@ -84,9 +93,9 @@
   </section>
 
   <section>
-    <h2>プレイヤー（最大4人・スマホ1台につき1人）</h2>
+    <h2>プレイヤー（最大4人・スマホ1台につき1人。タイトル・ロビー・ゲーム・Chat 共通）</h2>
     <table>
-      <thead><tr><th>番号</th><th>名前</th><th>接続</th><th>変身</th><th>変身後のVRM</th><th>カメラ</th><th>操作</th></tr></thead>
+      <thead><tr><th>番号</th><th>名前</th><th>接続</th><th>変身</th><th>変身後のVRM（Chat）</th><th>カメラ</th><th>操作</th></tr></thead>
       <tbody id="players"></tbody>
     </table>
     <small>Chat で変身してからゲームへ移っても、番号と変身はそのまま続きます。切れても30分は番号が残ります。<br>
@@ -249,12 +258,21 @@ function log(t, col){
 // ================= 参加者（スマホ）=================
 const room = createRoom({ log, onGame, onCtrl:pcAccept, onChange:render,
   onStatus:(t, c) => st('peerSt', t, c), onCode:c => { $('code').textContent = c; links(c); },
-  onJoin:p => { autoAssign(true); greet(p.id); } });
+  onJoin:p => { $('join').open = false; autoAssign(true); greet(p.id); } });
 const isGame = id => { const p = room.slots[id]; return !!p && p.kind === 'game'; };
 // つながったスマホへ、今の状態をまとめて送る（Chat は Wii の有無だけ使う）
 function greet(id){ sendWiiState(id); if (isGame(id)){ sendVoiceCap(id); sendCal(id); sendCtrlState(id); } }
 function links(c){   // スマホで開くページのリンク
-  for (const [id, page, k] of [['goLink', '../goggle.html', ''], ['chatLink', '../Chat.html', 'room'], ['pcLink', 'phone_ctrl.html', 'code']]){ const u = new URL(page, location.href); if (k) u.searchParams.set(k, c); $(id).href = u.href; }
+  for (const [id, page, k] of [['titleLink', '../RQ_index.html', 'code'], ['goLink', '../goggle.html', 'code'], ['chatLink', '../Chat.html', 'room'], ['pcLink', 'phone_ctrl.html', 'code']]){ const u = new URL(page, location.href); if (k) u.searchParams.set(k, c); $(id).href = u.href; }
+  drawQR($('titleLink').href);
+}
+function drawQR(url){
+  const local = /^(localhost|127\.|\[::1\])/.test(location.host) || location.protocol === 'file:';
+  $('qrNote').textContent = local ? '⚠ このPCの中だけのアドレスで開いているので、スマホからは開けません。GitHub Pages のアドレスで hub を開いてください。' : '';
+  const draw = () => { const q = qrcode(0, 'M'); q.addData(url); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize:4, margin:0, scalable:false }); };
+  if (window.qrcode){ draw(); return; }
+  const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js'; s.onload = () => drawQR($('titleLink').href);
+  s.onerror = () => { $('qr').textContent = ''; $('qrNote').textContent = 'QRコードを作れませんでした。スマホで上のページを開いて、コードを入れてください。'; }; document.head.appendChild(s);
 }
 $('newCode').onclick = () => { if (room.list().some(p => p.online) && !confirm('接続中のスマホは切断されます。コードを変えますか？')) return; room.start(true); };
 const sendVoiceCap = id => room.send(id, { t:'voiceCap', ok:!!SRC && $('voiceOn').checked });
