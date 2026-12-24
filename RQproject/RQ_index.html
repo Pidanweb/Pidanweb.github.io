@@ -6,6 +6,7 @@
 <title>Radiqle_Project</title>
 <script>window.RQ_GOGGLE = '2d';   // ゴーグルモード（goggle.html）では左右に複製して表示する</script>
 <script src="common/routes.js"></script>
+<script src="common/hub-link.js"></script>   <!-- スマホでふつうに開いた時も、PCのhubへ自動でつなぐ -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@300;500;700&family=Noto+Sans+JP:wght@300;500;700&display=swap" rel="stylesheet">
 <style>
@@ -394,7 +395,7 @@ let gateOpen = false, micStream = null, analyser = null, micOk = false, wave = [
 const MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || !!(window.RQ && RQ.gog);
 const HOLD_OK_MS = 4000;
 // ゴーグルモードでPC中継につながっていれば、PCのマイクで聞き取る（setup/hub.html が聞いて、聞こえた言葉を送ってくる）
-const GOGV = window.RQ && RQ.gog;
+const GOGV = window.RQ && RQ.gog;   // ふつうに開いたスマホは、hub につながっていても自分のマイクで聞き取る
 const pcVoice = () => !!(GOGV && GOGV.pcVoice && GOGV.pcVoice());
 let pcvOn = false;   // 今PCに聞き取りを頼んでいるか   // スマホ・ゴーグル：音声が通らなくても、Ⓐをこの時間押し続ければ起動（保険）
 async function micOpen(){
@@ -576,13 +577,14 @@ if ('hid' in navigator){
   navigator.hid.getDevices().then(l => { const d = l.find(x => x.vendorId === WVID && WPIDS.includes(x.productId)); if (d) openWii(d).catch(() => {}); });
   navigator.hid.addEventListener('disconnect', e => { if (e.device === wii.dev){ wii.dev = null; chip('cWii', 'ng', '切断'); $('bWii').textContent = '🎮 Wiiリモコン接続'; } });
 } else chip('cWii', 'ng', 'WebHID非対応');
-// ゴーグルモード：スマホにはWebHIDがないので、PC中継の仮想Wiiリモコンを使う
-if (GOG){
-  const relayWii = on => { if (on) openWii(GOG.wii).then(() => chip('cWii', 'ok', 'PC中継')).catch(() => {}); else { wii.dev = null; chip('cWii', 'warn', 'PC中継：Wii待ち'); } };
-  GOG.onwii = relayWii; relayWii(GOG.wiiOn());
+// スマホにはWebHIDがないので、PC中継の仮想Wiiリモコンを使う（ゴーグルモードでも、ふつうに開いた時でも）
+const LINK = GOG || (window.RQ && RQ.link);
+if (LINK){
+  const relayWii = on => { if (on) openWii(LINK.wii).then(() => chip('cWii', 'ok', 'PC中継')).catch(() => {}); else if (GOG || wii.dev === LINK.wii){ wii.dev = null; chip('cWii', 'warn', 'PC中継：Wii待ち'); } };
+  LINK.onwii = relayWii; relayWii(LINK.wiiOn());
   // PC中継から届く音声認識の結果（Ⓐを離した後に遅れて届く分も判定する）
   const micChip = () => { if (pcVoice()) chip('cMic', 'ok', 'PCのマイク'); };
-  GOG.onmsg = m => {
+  LINK.onmsg = m => {
     if (m.t === 'voiceCap') micChip();
     else if (m.t === 'voice' && !linked){
       for (const a of m.alts || []) if (isPhrase(a)) return accept(a + '（PC）');

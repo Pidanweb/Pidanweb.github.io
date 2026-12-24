@@ -8,6 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@300;500;700&family=Noto+Sans+JP:wght@300;500;700&display=swap" rel="stylesheet">
 <script>window.RQ_GOGGLE = '2d';   // ゴーグルモード（goggle.html）では左右に複製して表示する</script>
 <script src="common/routes.js"></script>
+<script src="common/hub-link.js"></script>   <!-- スマホでふつうに開いた時も、PCのhubへ自動でつなぐ -->
 <style>
 :root{
   --bg:#050912; --ink:#f4f8ff; --sub:#9fb4c8; --dim:#5d7186;
@@ -435,14 +436,15 @@ if ('hid' in navigator){
   navigator.hid.getDevices().then(l => { const d = l.find(x => x.vendorId === WVID && WPIDS.includes(x.productId)); if (d) openWii(d).catch(() => {}); });
   navigator.hid.addEventListener('disconnect', e => { if (e.device === wii.dev){ wii.dev = null; chip('cWii', 'ng', '切断'); $('bWii').textContent = '🎮 Wiiリモコン接続'; } });
 } else chip('cWii', 'ng', 'WebHID非対応');
-// ゴーグルモード：スマホにはWebHIDがないので、PC中継の仮想Wiiリモコンを使う。背景は枠の背面カメラ
-if (GOG){
-  const relayWii = on => { if (on) openWii(GOG.wii).then(() => chip('cWii', 'ok', 'PC中継')).catch(() => {}); else { wii.dev = null; chip('cWii', 'ng', 'PC中継：Wii待ち'); } };
-  GOG.onwii = relayWii; relayWii(GOG.wiiOn());
+// スマホにはWebHIDがないので、PC中継の仮想Wiiリモコンを使う（ゴーグルモードでも、ふつうに開いた時でも：common/hub-link.js）
+const LINK = GOG || RQ.link;
+if (LINK){
+  const relayWii = on => { if (on) openWii(LINK.wii).then(() => chip('cWii', 'ok', 'PC中継')).catch(() => {}); else if (GOG || wii.dev === LINK.wii){ wii.dev = null; chip('cWii', 'ng', 'PC中継：Wii待ち'); } };
+  LINK.onwii = relayWii; relayWii(LINK.wiiOn());
   $('bWii').hidden = true;
   // PC中継のマウス：ホイール＝選ぶ / 左クリック＝決定 / 右クリック＝戻る
   let wheelT = 0;
-  GOG.onmsg = m => {
+  LINK.onmsg = m => {
     if (m.t === 'mouse' && m.down){ if (m.button === 0) decide(); else if (m.button === 2) back(); }
     else if (m.t === 'wheel'){ const now = performance.now(); if (now - wheelT > 150){ wheelT = now; pick(sel + (m.dy > 0 ? 1 : -1)); } }
     // 手に持つスマホ（setup/phone_ctrl.html）のボタン：十字＝選ぶ / A＝決定 / B＝戻る（押した瞬間だけ）
@@ -452,7 +454,7 @@ if (GOG){
       else if (m.k === 'down' || m.k === 'right') pick(sel + 1);
     }
   };
-  GOG.cam().then(s => { if (s){ $('arv').srcObject = s; $('arv').classList.add('on'); } }).catch(() => {});
+  if (GOG) GOG.cam().then(s => { if (s){ $('arv').srcObject = s; $('arv').classList.add('on'); } }).catch(() => {});
 }
 
 if (location.hash === '#raid' || location.hash === '#quest') stack.push('quest');   // 練習の「本番へ」から

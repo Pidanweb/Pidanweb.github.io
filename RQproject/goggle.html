@@ -127,6 +127,7 @@ function loadS(){
   S.pass = ls.get('rq_goggle_pass') !== '0';
   $('ui').value = S.ui*100; $('pass').checked = S.pass;
   $('uiV').textContent = Math.round(S.ui*100);
+  const q = (new URLSearchParams(location.search).get('code') || '').replace(/\D/g, ''); if (q.length === 6) ls.set('rqgun_code', q);   // hub のリンク・QRコードから開いた時
   $('code').value = ls.get('rqgun_code') || '';
 }
 loadS();
