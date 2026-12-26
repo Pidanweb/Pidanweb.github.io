@@ -55,7 +55,11 @@
           view:'俯瞰', device:'ゴーグル ＋ カメラ2台', needsCal:true, goggle:true,
           desc:'縦斬りは横へ回避、横薙ぎははじくかガード。黄色く光る攻撃ははじけない。',
           url:'sord/sord_boss.html' },
-        { id:'next', locked:true },
+        // アサシン：的は hub のキャリブレーションのボスの位置に固定（なければ前方 2.2m）。的は攻撃してこない
+        { id:'assassin', jp:'アサシンの修行：線を斬る', boss:'巻き藁', bossEn:'STRAW DUMMY', hp:'—', rank:2,
+          view:'ゴーグル', device:'ゴーグル ＋ スマホコントローラー', goggle:true,
+          desc:'的は攻撃してこない。浮かぶ線を剣先でなぞって斬る。的はカメラで決めたボスの位置に立ち、斬ると同じ場所に次の的が出て、斬る線が変わる。',
+          url:'sord/sord_assassin.html' },
       ],
     },
     wiz: {
